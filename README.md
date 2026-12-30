@@ -1,6 +1,57 @@
 # Chatsworth
 
 A web page, and a home screen app, for talking out loud with a language model. The hearing and the speaking run on your
-own computer.
+own computer. The thinking is up to you: Claude, a local model, or no model at all.
 
-MIT License. The speech models keep their own licences: see `src/speech/NOTICE.md`.
+Everything that happens in a call is shown as it happens: what was heard, what was sent, how long each step took and how
+busy the computer was.
+
+## Start
+
+You need [Node](https://nodejs.org) 24 or newer and [pnpm](https://pnpm.io), on macOS or Linux.
+
+```sh
+pnpm install
+pnpm start
+```
+
+Open the address it prints, press **Start call** and talk. The first call downloads the speech program and its models,
+about 1.1 GB, into `data/`.
+
+A browser gives a page its microphone only over https, or on the computer itself. To talk from a phone, copy
+`chatsworth.config.example.json` to `chatsworth.config.json` and set the certificate, its key and the addresses to listen
+on. Anyone who can open the page can talk to your models, so keep it on a network you trust.
+
+## Brains
+
+| Brain | What it needs |
+| --- | --- |
+| Claude | [Claude Code](https://claude.com/claude-code), signed in. It gets no tools, and an empty folder to run in. |
+| Local model | [Ollama](https://ollama.com) and a model from your settings |
+| Tiny model | The same, here or on a second computer that `tiny.ssh` names |
+| Deterministic | Nothing. Only the listed commands act. |
+| Echo | Nothing. It repeats your words. |
+
+## By voice
+
+- **Commands** match word for word and never reach a model. The Setup tab lists them.
+- **Replies come in parts.** Say "go next", "go previous" or "play all", or tap a part.
+- **Notes:** in Deterministic, start with "suggestion", "expectation" or "unhappy". Each is one JSON line in
+  `data/notes.jsonl`.
+
+## The code map
+
+`pnpm start:map` adds a Files tab that lights up each function of this folder as it runs. See
+[docs/code-map.md](docs/code-map.md).
+
+## Tests
+
+`pnpm test:calls` holds whole calls over a socket, and `pnpm test:page` drives the page in a headless browser. Both make
+their own speech with the page's voice. The calls named `parts` and `strict` use Claude, and `tiny` uses the tiny model.
+
+## Licence
+
+MIT. The speech code comes from Infinitary and pi-roam-voice, also MIT. The speech program and its models are downloaded,
+not included, and keep their own licences: Supertonic 3 is under BigScience Open RAIL-M, which restricts some uses, and
+Parakeet under CC BY 4.0. See [src/speech/NOTICE.md](src/speech/NOTICE.md). Icons are from
+[Lucide](https://lucide.dev), ISC License.
