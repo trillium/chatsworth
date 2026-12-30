@@ -35,6 +35,14 @@ const LABEL = {
 };
 const seconds = (ms) =>
   ms === undefined ? "" : ms < 95 ? `${Math.round(ms)} ms` : `${(ms / 1000).toFixed(1)} s`;
+const PHASE = {
+  line: "In line",
+  loading: "Loading",
+  asked: "Sent",
+  reading: "Reading",
+  thinking: "Thinking",
+  writing: "Writing",
+};
 const rows = new Map();
 let open; // the packet shown in the sheet
 
@@ -72,14 +80,14 @@ function draw(r) {
       const b = el(
         "button",
         "",
-        `packet ${p.stage}${p.live ? " live" : ""}${p === open ? " open" : ""}`,
+        `packet ${p.stage}${p.live ? " live" : ""}${p.live && p.phase ? ` is-${p.phase}` : ""}${p === open ? " open" : ""}`,
       );
       b.type = "button";
       b.setAttribute("aria-label", `${p.title}${p.ms === undefined ? "" : `, ${seconds(p.ms)}`}`);
       b.append(
         icon(p.stage),
-        el("span", LABEL[p.stage], "name"),
-        el("span", p.live ? "now" : seconds(p.ms), "ms"),
+        el("span", (p.live && PHASE[p.phase]) || LABEL[p.stage], "name"),
+        el("span", p.live ? going(p) : seconds(p.ms), "ms"),
       );
       if (
         ["words", "brain", "sound"].includes(p.stage) &&
@@ -97,10 +105,39 @@ function draw(r) {
 export function packet(m) {
   const r = row(m.u);
   r.packets[m.stage] = Object.assign(r.packets[m.stage] ?? {}, { live: false, text: undefined }, m);
+  if (m.stage === "brain" && m.live)
+    Object.assign(r.packets.brain, {
+      since: Date.now(),
+      sign: undefined,
+      phase: undefined,
+      words: 0,
+    });
   if (m.stage === "words") r.words.textContent = m.text ? `“${m.text}”` : "(a sound with no words)";
   draw(r);
   if (open === r.packets[m.stage]) show(r, open);
 }
+
+const going = (p) => (p.since ? `${Math.floor((Date.now() - p.since) / 1000)} s` : "now");
+
+// What the brain is doing right now, as the brain or Ollama reports it.
+export function state(m) {
+  const r = rows.get(m.u),
+    p = r?.packets.brain;
+  if (!p?.live) return;
+  Object.assign(p, { phase: m.phase, detail: m.detail, words: m.words });
+  if (["thinking", "writing"].includes(m.phase)) p.sign = Date.now();
+  draw(r);
+  if (open === p) show(r, p);
+}
+setInterval(() => {
+  for (const r of rows.values()) {
+    const p = r.packets.brain;
+    if (!p?.live) continue;
+    const at = r.line.querySelector(".packet.brain .ms");
+    if (at) at.textContent = going(p);
+    if (open === p) show(r, p);
+  }
+}, 1000);
 
 export function total(m) {
   const r = row(m.u);
@@ -128,6 +165,15 @@ function show(r, p) {
   const body = $("sheet-body");
   const list = el("dl");
   const add = (name, value) => list.append(el("dt", name), el("dd", value));
+  if (p.live && p.since) {
+    add("Right now", PHASE[p.phase] ?? "Starting");
+    add("So far", going(p));
+    if (p.words) add("Words written", String(p.words));
+    add(
+      "Last sign of work",
+      p.sign ? `${Math.floor((Date.now() - p.sign) / 1000)} s ago` : "None yet",
+    );
+  }
   for (const [name, value] of p.facts ?? []) add(name, value);
   if (p.load) {
     add("Server's processor then", `${p.load.cpu.toFixed(0)}%`);
@@ -135,8 +181,12 @@ function show(r, p) {
     for (const [tool, cores] of Object.entries(p.load.tools))
       if (cores >= 0.05) add(`${TOOLS[tool]} used`, `${cores.toFixed(1)} of ${p.load.cores} cores`);
   }
-  $("sheet-title").replaceChildren(icon(p.stage), el("span", p.title));
+  $("sheet-title").replaceChildren(
+    icon(p.stage),
+    el("span", (p.live && PHASE[p.phase]) || p.title),
+  );
   body.replaceChildren();
+  if (p.live && p.detail) body.append(el("p", p.detail, "carried"));
   if (p.text) body.append(el("p", p.text, "carried"));
   body.append(list);
   if (p.raw) {

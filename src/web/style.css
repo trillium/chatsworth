@@ -252,6 +252,17 @@ body[data-tab="mind"] .panes {
   border-color: var(--hi);
   animation: pulse 1.2s infinite;
 }
+.packet.live.is-line .icon,
+.packet.live.is-asked .icon,
+.packet.live.is-loading .icon {
+  animation: none;
+  border-style: dashed;
+}
+.packet.live.is-line .icon,
+.packet.live.is-line .ms {
+  border-color: var(--warn);
+  color: var(--warn);
+}
 .packet.open .icon,
 .packet:hover .icon {
   border-color: var(--hi);
