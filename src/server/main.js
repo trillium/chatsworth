@@ -17,6 +17,10 @@ const PAGES = {
   "/icons.js": ["icons.js", JS],
   "/mic.js": ["mic.js", JS],
   "/style.css": ["style.css", "text/css; charset=utf-8"],
+  "/app.webmanifest": ["app.webmanifest", "application/manifest+json"],
+  "/icon-180.png": ["icon-180.png", "image/png"],
+  "/icon-192.png": ["icon-192.png", "image/png"],
+  "/icon-512.png": ["icon-512.png", "image/png"],
 };
 
 const speech = localSpeechServer({ folder: config.speech, env: () => process.env });
