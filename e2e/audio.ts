@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import WebSocket from "ws";
 import { config } from "../src/server/config.ts";
+import { wav } from "../src/server/wav.ts";
 import { localSpeechServer } from "../src/speech/server.ts";
 import { downsampler } from "../src/speech/words.ts";
 
@@ -23,23 +24,6 @@ const PHRASES: Record<string, string> = {
   end: "End the call.",
 };
 
-// 16-bit mono sound with the 44-byte header that makes it a WAV file.
-function wav(pcm: Buffer) {
-  const head = Buffer.alloc(44);
-  head.write("RIFF", 0);
-  head.writeUInt32LE(36 + pcm.length, 4);
-  head.write("WAVEfmt ", 8);
-  head.writeUInt32LE(16, 16);
-  head.writeUInt16LE(1, 20);
-  head.writeUInt16LE(1, 22);
-  head.writeUInt32LE(RATE, 24);
-  head.writeUInt32LE(RATE * 2, 28);
-  head.writeUInt16LE(2, 32);
-  head.writeUInt16LE(16, 34);
-  head.write("data", 36);
-  head.writeUInt32LE(pcm.length, 40);
-  return Buffer.concat([head, pcm]);
-}
 const silence = (seconds: number) => Buffer.alloc(RATE * 2 * seconds);
 
 function speak(socket: WebSocket, id: string, text: string) {
