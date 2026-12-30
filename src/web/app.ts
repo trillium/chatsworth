@@ -1,10 +1,23 @@
 // The page on your device: the microphone and speaker, the call to the server, and the Voice and Brain tabs.
-import { clearFlow, loadNow, loads, packet, parts, state, total } from "./flow.ts";
+import type { BrainId, Brains, Command, NoteList, ToPage, ToServer } from "../shared/messages.ts";
 import { $, el } from "./dom.ts";
 import { callStarted, filesTab, turnLost } from "./files.ts";
+import { clearFlow, loadNow, loads, packet, parts, state, total } from "./flow.ts";
 
-let brains = {}; // each brain and its models, as the server lists them
-const VOICES = {
+type Line = {
+  box: HTMLElement;
+  heard: HTMLElement;
+  sent: HTMLElement;
+  reply: HTMLElement;
+  text: HTMLElement;
+  said: HTMLElement;
+  time: HTMLElement;
+};
+
+const go = $<HTMLButtonElement>("go");
+const input = (id: string) => $<HTMLSelectElement | HTMLTextAreaElement>(id);
+let brains: Partial<Brains> = {}; // each brain and its models, as the server lists them
+const VOICES: Record<string, string> = {
   M1: "Man 1",
   M2: "Man 2",
   M3: "Man 3",
@@ -16,7 +29,7 @@ const VOICES = {
   F4: "Woman 4",
   F5: "Woman 5",
 };
-const WHERE = {
+const WHERE: Record<string, string> = {
   claude: "Claude, by way of Claude Code on the server.",
   local: "A local model on the server.",
   tiny: "A tiny model. Quick, but often wrong.",
@@ -25,10 +38,11 @@ const WHERE = {
 };
 
 function pickBrain() {
-  const brain = $("brain").value,
-    models = brains[brain]?.models ?? [];
+  const brain = input("brain").value;
+  const models = brains[brain as BrainId]?.models ?? [];
   $("model").replaceChildren(...models.map((m) => new Option(m, m)));
-  $("model").closest("label").hidden = !models.length;
+  const label = $("model").closest("label");
+  if (label) label.hidden = !models.length;
   $("where").textContent = WHERE[brain];
 }
 $("brain").onchange = pickBrain;
@@ -44,16 +58,16 @@ for (const [id, start] of [
   ["voice-rule", "M1"],
 ]) {
   $(id).replaceChildren(...Object.entries(VOICES).map(([v, name]) => new Option(name, v)));
-  let kept;
+  let kept = "";
   try {
-    kept = localStorage.getItem(id);
+    kept = localStorage.getItem(id) ?? "";
   } catch {
     /* private window */
   }
-  $(id).value = VOICES[kept] ? kept : start;
+  input(id).value = VOICES[kept] ? kept : start;
   $(id).onchange = () => {
     try {
-      localStorage.setItem(id, $(id).value);
+      localStorage.setItem(id, input(id).value);
     } catch {
       /* private window */
     }
@@ -64,9 +78,9 @@ for (const [id, start] of [
 function tone() {
   if (!audio) return;
   for (const [i, pitch] of [392, 262].entries()) {
-    const at = audio.currentTime + 0.02 + i * 0.14,
-      note = audio.createOscillator(),
-      loud = audio.createGain();
+    const at = audio.currentTime + 0.02 + i * 0.14;
+    const note = audio.createOscillator();
+    const loud = audio.createGain();
     note.type = "triangle";
     note.frequency.value = pitch;
     loud.gain.setValueAtTime(0, at);
@@ -78,23 +92,23 @@ function tone() {
   }
 }
 
-const light = (id, on) => $(`p-${id}`).classList.toggle("on", on);
-const status = (text) => {
+const light = (id: string, on: boolean) => $(`p-${id}`).classList.toggle("on", on);
+const status = (text: string) => {
   $("status").textContent = text;
 };
 
-let socket,
-  audio,
-  stream,
-  nextTime = 0,
-  playing = new Set(),
-  turns = new Map(),
-  heardLine,
-  live = false,
-  empty = true,
-  thinking = false;
+let socket: WebSocket | undefined;
+let audio: AudioContext | undefined;
+let stream: MediaStream | undefined;
+let nextTime = 0;
+const playing = new Set<AudioBufferSourceNode>();
+let turns = new Map<number, Line>();
+let current: Line | undefined; // the turn being read out
+let live = false;
+let empty = true;
+let thinking = false;
 
-function add(node) {
+function add(node: HTMLElement) {
   if (empty) {
     $("log").replaceChildren();
     empty = false;
@@ -103,15 +117,17 @@ function add(node) {
   return node;
 }
 
-function turn(n) {
-  if (turns.has(n)) return turns.get(n);
+function turn(n: number) {
+  const known = turns.get(n);
+  if (known) return known;
   const box = add(el("div", "", "box"));
   box.append(el("b", `Turn ${n}`));
-  const t = {
+  const t: Line = {
     box,
     heard: el("p"),
     sent: el("details"),
     reply: el("p"),
+    text: el("span"),
     said: el("p", "", "small"),
     time: el("p", "", "small"),
   };
@@ -120,7 +136,8 @@ function turn(n) {
   return t;
 }
 
-function play(data) {
+function play(data: ArrayBuffer) {
+  if (!audio) return;
   const samples = new Int16Array(data);
   const buffer = audio.createBuffer(1, samples.length, 24000);
   const channel = buffer.getChannelData(0);
@@ -152,16 +169,18 @@ function hush() {
 }
 
 // The brain side: one box per turn, each step in the order it happened.
-const minds = new Map();
-function mind(m) {
-  if (!minds.has(m.n)) {
+const minds = new Map<number, { box: HTMLElement; from: number }>();
+function mind(m: Extract<ToPage, { t: "mind" }>) {
+  let known = minds.get(m.n);
+  if (!known) {
     if (!minds.size) $("mind").replaceChildren();
     const box = el("div", "", "box");
     box.append(el("b", m.n ? `Turn ${m.n}` : "Before you speak"));
     $("mind").prepend(box);
-    minds.set(m.n, { box, from: m.at });
+    known = { box, from: m.at };
+    minds.set(m.n, known);
   }
-  const { box, from } = minds.get(m.n);
+  const { box, from } = known;
   const step = el("div", "", "step");
   step.append(el("span", `${((m.at - from) / 1000).toFixed(1)} s `, "small"), el("span", m.title));
   if (m.text) step.append(el("p", m.text, "words"));
@@ -172,17 +191,16 @@ function mind(m) {
   }
   box.append(step);
 }
-function tab(name) {
+const tabs = document.querySelectorAll<HTMLButtonElement>(".tabs button");
+function tab(name = "flow") {
   document.body.dataset.tab = name;
-  for (const b of document.querySelectorAll(".tabs button"))
-    b.setAttribute("aria-pressed", b.dataset.tab === name);
+  for (const b of tabs) b.setAttribute("aria-pressed", String(b.dataset.tab === name));
   filesTab(name === "files");
 }
-for (const b of document.querySelectorAll(".tabs button")) b.onclick = () => tab(b.dataset.tab);
-tab("flow");
+for (const b of tabs) b.onclick = () => tab(b.dataset.tab);
+tab();
 
-const flow = { packet, parts, state, total, loads, load: loadNow };
-let awake; // keeps the phone's screen on during a call
+let awake: WakeLockSentinel | undefined; // keeps the phone's screen on during a call
 const stayAwake = async () => {
   try {
     awake = await navigator.wakeLock?.request("screen");
@@ -198,7 +216,7 @@ document.addEventListener("visibilitychange", () => {
 });
 fetch("/commands.json")
   .then((r) => r.json())
-  .then((list) =>
+  .then((list: Command[]) =>
     $("commands").replaceChildren(
       ...list.flatMap((c) => [el("dt", c.say.map((s) => `“${s}”`).join(", ")), el("dd", c.does)]),
     ),
@@ -206,7 +224,7 @@ fetch("/commands.json")
 
 // Notes you left by voice, newest first.
 async function showNotes() {
-  const { kinds, notes } = await (await fetch("/notes.json")).json();
+  const { kinds, notes }: NoteList = await (await fetch("/notes.json")).json();
   $("note-kinds").replaceChildren(
     ...kinds.flatMap((k) => [
       el(
@@ -237,14 +255,21 @@ async function showNotes() {
 }
 void showNotes();
 
-function receive(m) {
+function receive(m: ToPage) {
   if (m.t === "noted") void showNotes();
-  flow[m.t]?.(m);
-  if (m.t === "packet" && m.stage === "failed") turnLost();
+  if (m.t === "packet") {
+    packet(m);
+    if (m.stage === "failed") turnLost();
+  }
+  if (m.t === "parts") parts(m);
+  if (m.t === "state") state(m);
+  if (m.t === "total") total(m);
+  if (m.t === "loads") loads(m);
+  if (m.t === "load") loadNow(m);
   if (m.t === "brain") {
-    $("brain").value = m.brain;
+    input("brain").value = m.brain;
     pickBrain();
-    if (m.model) $("model").value = m.model;
+    if (m.model) input("model").value = m.model;
   }
   if (m.t === "tone") {
     tone();
@@ -255,10 +280,9 @@ function receive(m) {
     live = true;
     status("Listening. Talk now.");
     void stayAwake();
-    $("go").disabled = false;
+    go.disabled = false;
   }
   if (m.t === "heard") {
-    heardLine = m.text;
     light("stt", true);
     setTimeout(() => light("stt", false), 600);
     if (thinking) add(el("p", `Heard while the last reply was still coming: “${m.text}”`, "small"));
@@ -278,7 +302,7 @@ function receive(m) {
       el("summary", `Sent to ${m.to}. Tap to see what was sent.`),
       el("pre", exact.join("\n\n")),
     );
-    t.reply.append(el("b", "Came back: "), (t.text = el("span")));
+    t.reply.append(el("b", "Came back: "), t.text);
     light("brain", true);
     thinking = true;
   }
@@ -291,10 +315,10 @@ function receive(m) {
       t.reply.append(el("span", ` Failed: ${m.error}`, "error"));
       return;
     }
+    const whole = m.whole ?? 0;
     t.text.textContent = m.reply;
     if (m.newer) t.said.textContent = "Not spoken: you had said something newer.";
-    t.time.textContent = `Reply started after ${((m.first ?? m.whole) / 1000).toFixed(1)} s, finished after ${(m.whole / 1000).toFixed(1)} s.`;
-    t.latestTurn = true;
+    t.time.textContent = `Reply started after ${((m.first ?? whole) / 1000).toFixed(1)} s, finished after ${(whole / 1000).toFixed(1)} s.`;
     current = t;
   }
   if (m.t === "said") {
@@ -313,10 +337,12 @@ function receive(m) {
   }
   if (m.t === "ended") stop();
 }
-let current;
+const tell = (m: ToServer) => {
+  if (socket?.readyState === 1) socket.send(JSON.stringify(m));
+};
 
 async function start() {
-  $("go").disabled = true;
+  go.disabled = true;
   minds.clear();
   clearFlow();
   void callStarted();
@@ -325,7 +351,8 @@ async function start() {
   try {
     if (!navigator.mediaDevices)
       throw new Error("this browser gives no microphone to this address");
-    if (navigator.audioSession) navigator.audioSession.type = "play-and-record"; // iPhone: hear and speak at once
+    const { audioSession } = navigator as { audioSession?: { type: string } };
+    if (audioSession) audioSession.type = "play-and-record"; // iPhone: hear and speak at once
     audio = new AudioContext();
     stream = await navigator.mediaDevices.getUserMedia({
       audio: {
@@ -341,48 +368,47 @@ async function start() {
     const silent = audio.createGain();
     silent.gain.value = 0;
     audio.createMediaStreamSource(stream).connect(node).connect(silent).connect(audio.destination);
-    socket = new WebSocket(
+    const ws = new WebSocket(
       `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/call`,
     );
-    socket.binaryType = "arraybuffer";
-    socket.onopen = () =>
-      socket.send(
-        JSON.stringify({
-          t: "start",
-          brain: $("brain").value,
-          model: $("model").value,
-          voices: { talk: $("voice-talk").value, rule: $("voice-rule").value },
-          instructions: $("instructions").value,
-        }),
-      );
-    socket.onmessage = (event) =>
+    socket = ws;
+    ws.binaryType = "arraybuffer";
+    ws.onopen = () =>
+      tell({
+        t: "start",
+        brain: input("brain").value,
+        model: input("model").value,
+        voices: { talk: input("voice-talk").value, rule: input("voice-rule").value },
+        instructions: input("instructions").value,
+      });
+    ws.onmessage = (event) =>
       typeof event.data === "string" ? receive(JSON.parse(event.data)) : play(event.data);
-    socket.onclose = () => stop();
-    node.port.onmessage = (event) => {
+    ws.onclose = () => stop();
+    node.port.onmessage = (event: MessageEvent<ArrayBuffer>) => {
       const samples = new Int16Array(event.data);
       let sum = 0;
       for (const s of samples) sum += (s / 32768) ** 2;
       const level = Math.sqrt(sum / samples.length);
-      $("level").value = level;
+      $<HTMLMeterElement>("level").value = level;
       light("mic", level > 0.02);
-      if (live && socket.readyState === 1) socket.send(event.data);
+      if (live && ws.readyState === 1) ws.send(event.data);
     };
-    $("go").textContent = "Stop call";
-    $("go").disabled = false;
+    go.textContent = "Stop call";
+    go.disabled = false;
   } catch (error) {
     stop();
-    status(`Could not start: ${error.message}`);
+    status(`Could not start: ${error instanceof Error ? error.message : error}`);
   }
 }
 
 function stop() {
   if (!audio) {
-    $("go").disabled = false;
+    go.disabled = false;
     return;
   }
   hush();
-  stream?.getTracks().forEach((track) => track.stop());
-  audio.close();
+  for (const track of stream?.getTracks() ?? []) track.stop();
+  void audio.close();
   const old = socket;
   audio = stream = socket = undefined;
   live = false;
@@ -394,15 +420,15 @@ function stop() {
     old.close();
   }
   for (const id of ["mic", "stt", "brain", "tts", "spk"]) light(id, false);
-  $("level").value = 0;
+  $<HTMLMeterElement>("level").value = 0;
   void awake?.release();
   awake = undefined;
-  $("go").textContent = "Start call";
-  $("go").disabled = false;
+  go.textContent = "Start call";
+  go.disabled = false;
   status("Not in a call.");
 }
 
 document.addEventListener("go-part", (e) => {
-  if (live && socket?.readyState === 1) socket.send(JSON.stringify({ t: "go", i: e.detail }));
+  if (live) tell({ t: "go", i: (e as CustomEvent<number>).detail });
 });
-$("go").onclick = () => (audio ? stop() : void start());
+go.onclick = () => (audio ? stop() : void start());
