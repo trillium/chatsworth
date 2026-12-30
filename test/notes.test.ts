@@ -2,9 +2,10 @@ import { expect, test } from "bun:test";
 import { existsSync, mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { config } from "../src/server/config.ts";
 
 const file = join(mkdtempSync(join(tmpdir(), "chatsworth-")), "deep", "notes.jsonl");
-process.env.CHATSWORTH_NOTES = file;
+config.notes = file; // before the notes are first used
 const { noteFor, readNotes, saveNote, takeBack } = await import("../src/server/notes.ts");
 
 test("the first word decides the kind, and the rest is the note", () => {
