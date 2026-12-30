@@ -19,6 +19,7 @@ type Given = {
   tiny?: { url?: string; ssh?: string; models?: string[] };
   keepMisses?: boolean;
   tools?: Program[];
+  alsoSay?: Record<string, string[]>;
   clicks?: { command?: string[]; sounds?: Partial<Sounds> };
 };
 const given: Given = existsSync(FILE) ? JSON.parse(readFileSync(FILE, "utf8")) : {};
@@ -36,6 +37,7 @@ export const config = {
   ollama: { url: "http://127.0.0.1:11434", models: ["qwen3-coder:30b"], ...given.ollama },
   tiny: { url: "http://127.0.0.1:11434", ssh: "", models: ["qwen2.5:0.5b"], ...given.tiny },
   tools: given.tools ?? [], // none are built in
+  alsoSay: given.alsoSay ?? {}, // more words for the page's own commands, by id
   clicks: {
     command: given.clicks?.command ?? [], // with none, the page has buttons for the same
     sounds: {

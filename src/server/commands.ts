@@ -88,9 +88,13 @@ const LISTS: Command[] = [
   },
 ];
 const YOURS = config.tools.map(({ say, does }, i): Command => ({ id: `tool ${i}`, say, does }));
+const withYours = (command: Command): Command => ({
+  ...command,
+  say: [...command.say, ...(config.alsoSay[command.id] ?? [])],
+});
+const hasList = config.tools.some((tool) => tool.reads === "list");
 export const COMMANDS: Command[] = [
-  ...OURS,
-  ...(config.tools.some((tool) => tool.reads === "list") ? LISTS : []),
+  ...[...OURS, ...(hasList ? LISTS : [])].map(withYours),
   ...YOURS,
 ];
 /** Words as commands are compared: lower case, no marks, no "please". */

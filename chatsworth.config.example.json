@@ -42,5 +42,9 @@
       "start": "tasks are open",
       "none": "No tasks are open."
     }
-  ]
+  ],
+  "alsoSay": {
+    "next": ["carry on"],
+    "quiet": ["hush"]
+  }
 }

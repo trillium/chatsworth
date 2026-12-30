@@ -74,6 +74,9 @@ Without `done`, the page reads out what the program printed. With `"reads": "lis
 `{ "title", "description" }` and reads it an item at a time. "Go next" goes on, "tell me more" reads the text of the item
 you are at, and "back to the list" returns.
 
+The page's own commands can learn words too. Under `alsoSay`, name a command by its id in `src/server/commands.ts` and list
+what else you want to say for it, like `{ "quiet": ["hush"] }`.
+
 ## What it did not understand
 
 With `"keepMisses": true` the page saves words that matched no command, words that were close to one, and sounds that were
