@@ -4,5 +4,9 @@
   "addresses": ["127.0.0.1", "192.0.2.10"],
   "cert": "certs/server.crt",
   "key": "certs/server.key",
-  "data": "data"
+  "data": "data",
+  "claude": {
+    "command": "claude",
+    "models": ["sonnet", "opus", "haiku"]
+  }
 }

@@ -16,4 +16,6 @@ export const config = {
   cert: given.cert && resolve(ROOT, given.cert),
   key: given.key && resolve(ROOT, given.key),
   speech: resolve(DATA, "speech"),
+  workspace: resolve(DATA, "brain"),
+  claude: { command: "claude", models: ["sonnet", "opus", "haiku"], ...given.claude },
 };
