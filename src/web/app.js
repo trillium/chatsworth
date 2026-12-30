@@ -1,5 +1,5 @@
 // The page on your device: the microphone and speaker, and the call to the server.
-import { clearFlow, loadNow, loads, packet, state, total } from "./flow.js";
+import { clearFlow, loadNow, loads, packet, parts, state, total } from "./flow.js";
 
 const $ = (id) => document.getElementById(id);
 let brains = {}; // each brain and its models, as the server lists them
@@ -132,7 +132,7 @@ function tab(name) {
 for (const b of document.querySelectorAll(".tabs button")) b.onclick = () => tab(b.dataset.tab);
 tab("flow");
 
-const flow = { packet, state, total, loads, load: loadNow };
+const flow = { packet, parts, state, total, loads, load: loadNow };
 let awake; // keeps the phone's screen on during a call
 const stayAwake = async () => {
   try {
@@ -312,4 +312,7 @@ function stop() {
   status("Not in a call.");
 }
 
+document.addEventListener("go-part", (e) => {
+  if (live && socket?.readyState === 1) socket.send(JSON.stringify({ t: "go", i: e.detail }));
+});
 $("go").onclick = () => (audio ? stop() : void start());

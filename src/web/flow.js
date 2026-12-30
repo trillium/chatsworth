@@ -61,9 +61,10 @@ function row(u) {
     box: el("article", "", "turn"),
     words: el("p", "", "said"),
     line: el("div", "", "line"),
+    parts: el("ol", "", "parts"),
     total: el("p", "", "small"),
   };
-  r.box.append(r.words, r.line, r.total);
+  r.box.append(r.words, r.line, r.parts, r.total);
   $("flow").prepend(r.box);
   rows.set(u, r);
   return r;
@@ -138,6 +139,30 @@ setInterval(() => {
     if (open === p) show(r, p);
   }
 }, 1000);
+
+// The parts of a reply. Tap one to hear it; the one being read is marked.
+let latest;
+export function parts(m) {
+  const r = row(m.u);
+  if (latest && latest !== r)
+    for (const b of latest.parts.querySelectorAll("button")) {
+      b.disabled = true;
+      b.removeAttribute("aria-current");
+    }
+  latest = r;
+  r.parts.replaceChildren(
+    ...m.parts.map((text, i) => {
+      const li = el("li"),
+        b = el("button", text);
+      b.type = "button";
+      if (i === m.at) b.setAttribute("aria-current", "true");
+      b.onclick = () => document.dispatchEvent(new CustomEvent("go-part", { detail: i }));
+      li.append(b);
+      return li;
+    }),
+  );
+  if (m.more) r.parts.append(el("li", "More is being written…", "small"));
+}
 
 export function total(m) {
   const r = row(m.u);

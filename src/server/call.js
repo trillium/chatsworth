@@ -36,6 +36,7 @@ export function call(browser, speech) {
   const note = (text, kind = "note") => send({ t: "note", kind, text });
 
   function packet(turn, stage, p) {
+    if (!turn.u) return; // a tap, not something said
     turn.ran ??= {};
     if (p.from && p.to) turn.ran[stage] = [p.from, p.to];
     send({ t: "packet", u: turn.u, stage, ...p });
@@ -114,10 +115,13 @@ export function call(browser, speech) {
       facts: [["Lasts", s1(mouth.audio)]],
     });
     loads(turn);
-    const { part } = mouth;
+    const { part, then } = mouth;
     if (!part || mouth.sentences < spokenSentences(part.text).length) return;
     part.whole = true;
-    onward(turn);
+    if (then) {
+      mouth = undefined;
+      then();
+    } else onward(turn);
   }
 
   const open = (url, headers) => {
@@ -222,6 +226,16 @@ export function call(browser, speech) {
     last.all = all;
     if (i < last.parts.length) playPart(turn, i);
     else last.wanted = { i, turn };
+  }
+
+  // A part tapped on the page. Sound still being made is finished quietly first, and kept.
+  function tapped(i) {
+    if (!last?.parts[i]) return;
+    settle();
+    send({ t: "cut" });
+    const turn = { u: 0, ran: {} };
+    if (mouth?.part && !mouth.part.whole) mouth.then = () => go(turn, i);
+    else go(turn, i);
   }
 
   function useBrain(next) {
@@ -501,6 +515,7 @@ export function call(browser, speech) {
         speaking = undefined;
       }
       mouth?.part?.chunks.push(pcm);
+      if (mouth?.then) return; // being finished quietly
       if (mouth?.part && last) last.until = Math.max(last.until, Date.now()) + pcm.length / 48;
       if (browser.readyState === 1) browser.send(pcm);
     },
@@ -568,6 +583,7 @@ export function call(browser, speech) {
     }
     if (m.t === "start") void start(m);
     if (m.t === "stop") end();
+    if (m.t === "go") tapped(m.i);
   });
   browser.on("close", end);
 }

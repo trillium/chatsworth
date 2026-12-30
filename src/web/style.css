@@ -454,3 +454,42 @@ ol.path li.on {
     width: calc(100% - 40px);
   }
 }
+
+.parts {
+  list-style: none;
+  counter-reset: p;
+  margin: 10px 0 0;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+}
+.parts li {
+  counter-increment: p;
+}
+.parts button {
+  display: flex;
+  gap: 10px;
+  width: 100%;
+  text-align: left;
+  background: none;
+  color: var(--dim);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 10px 12px;
+  font: inherit;
+  font-size: 15px;
+  line-height: 1.35;
+  min-height: 44px;
+}
+.parts button::before {
+  content: counter(p);
+  font-weight: 600;
+}
+.parts button[aria-current] {
+  color: var(--fg);
+  border-color: var(--hi);
+  background: var(--hi-soft);
+}
+.parts button:disabled {
+  opacity: 1;
+}
