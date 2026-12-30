@@ -273,6 +273,7 @@ body[data-tab="mind"] .panes {
   font-weight: 600;
 }
 .packet.dropped .icon,
+.packet.missed .icon,
 .packet.cut .icon,
 .packet.failed .icon {
   background: var(--warn-soft);

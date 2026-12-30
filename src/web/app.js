@@ -18,6 +18,7 @@ const VOICES = {
 const WHERE = {
   claude: "Claude, by way of Claude Code on the server.",
   local: "A local model on the server.",
+  strict: "Nobody. The page matches your words against its list of commands.",
   echo: "Nobody. It repeats you.",
 };
 
@@ -25,7 +26,7 @@ function pickBrain() {
   const brain = $("brain").value,
     models = brains[brain]?.models ?? [];
   $("model").replaceChildren(...models.map((m) => new Option(m, m)));
-  $("model").disabled = !models.length;
+  $("model").closest("label").hidden = !models.length;
   $("where").textContent = WHERE[brain];
 }
 $("brain").onchange = pickBrain;
@@ -55,6 +56,24 @@ for (const [id, start] of [
       /* private window */
     }
   };
+}
+
+// "I didn't get that": two short falling notes, over whatever is playing.
+function tone() {
+  if (!audio) return;
+  for (const [i, pitch] of [392, 262].entries()) {
+    const at = audio.currentTime + 0.02 + i * 0.14,
+      note = audio.createOscillator(),
+      loud = audio.createGain();
+    note.type = "triangle";
+    note.frequency.value = pitch;
+    loud.gain.setValueAtTime(0, at);
+    loud.gain.linearRampToValueAtTime(0.25, at + 0.015);
+    loud.gain.linearRampToValueAtTime(0, at + 0.13);
+    note.connect(loud).connect(audio.destination);
+    note.start(at);
+    note.stop(at + 0.14);
+  }
 }
 
 const el = (tag, text, className) =>
@@ -193,6 +212,10 @@ function receive(m) {
     $("brain").value = m.brain;
     pickBrain();
     if (m.model) $("model").value = m.model;
+  }
+  if (m.t === "tone") {
+    tone();
+    add(el("p", "No command matched, so nothing was done.", "dropped"));
   }
   if (m.t === "mind") mind(m);
   if (m.t === "ready") {

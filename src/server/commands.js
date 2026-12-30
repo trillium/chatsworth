@@ -38,7 +38,18 @@ export const COMMANDS = [
   {
     id: "claude",
     say: ["switch to claude", "use claude"],
-    does: "Puts Claude in the brain's place, with an empty chat.",
+    does: "Lets Claude answer. From Deterministic, it picks up the chat you left, if there is one.",
+  },
+  {
+    id: "strict",
+    say: [
+      "switch to deterministic",
+      "go deterministic",
+      "deterministic",
+      "deterministic mode",
+      "commands only",
+    ],
+    does: "Only these commands do anything. Other words get a tone, and no model hears them. The chat is kept for later.",
   },
   {
     id: "timing",

@@ -12,7 +12,7 @@
 <header>
 <h1>Chatsworth</h1>
 <div class="bar"><button id="go">Start call</button>
-<label>Brain <select id="brain"><option value="claude">Claude</option><option value="local">Local model</option><option value="echo">Echo (no model)</option></select></label>
+<label>Brain <select id="brain"><option value="claude">Claude</option><option value="local">Local model</option><option value="strict">Deterministic</option><option value="echo">Echo (no model)</option></select></label>
 <label>Model <select id="model"></select></label></div>
 <p id="status">Not in a call.</p><meter id="level" min="0" max="0.3" value="0" title="What your mic hears"></meter>
 </header>
@@ -40,7 +40,7 @@
 </div>
 <section id="side-setup">
 <h2>Commands you can say</h2>
-<p class="small">Said on their own, these run the same way every time. The page matches the words itself, so they never reach the brain or join its chat.</p>
+<p class="small">Said on their own, these run the same way every time. The page matches the words itself, so they never reach the brain or join its chat. Pick Deterministic as the brain, or say “commands only”, and nothing else does anything: other words just get a tone.</p>
 <dl id="commands"></dl>
 <h2>Voices</h2>
 <p class="small">One voice for what a brain wrote, another for what the page says by itself. Changes start with the next call.</p>

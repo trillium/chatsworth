@@ -31,7 +31,11 @@ export function call(browser, speech) {
     last,
     replayUntil = 0,
     dropping; // mouth: what is being read out; last: the last reply, in parts, with their sound
+  let strict = false,
+    held = false,
+    soundUntil = 0; // strict: only listed commands act; held: words came while the voice was talking
   let voices = { talk: "F1", rule: "M1" };
+  const lately = []; // what the voice said lately, to know its echo
   const queue = [];
   const send = (m) => browser.readyState === 1 && browser.send(JSON.stringify(m));
   const note = (text, kind = "note") => send({ t: "note", kind, text });
@@ -275,7 +279,40 @@ export function call(browser, speech) {
     };
     let mine;
     brain = mine = makeBrain({ ...choice, instructions, watch, state });
-    send({ t: "brain", label: brain.label, brain: choice.brain, model: choice.model });
+    mode();
+  }
+
+  const mode = () =>
+    send(
+      strict
+        ? { t: "brain", label: "Deterministic", brain: "strict" }
+        : { t: "brain", label: brain.label, brain: choice.brain, model: choice.model },
+    );
+
+  // Deterministic, and nothing on the list matches: a tone, and nothing else changes.
+  function missed(turn) {
+    replayUntil = Math.max(replayUntil, soundUntil); // the voice plays on, so its echo still has to be known
+    packet(turn, "missed", {
+      title: "Not recognized",
+      text: "No command matches these words, so nothing was done.",
+      facts: [
+        ["Played", "The misrecognition tone"],
+        ["Sent to a model", "No"],
+      ],
+    });
+    send({ t: "tone" });
+  }
+
+  function shush() {
+    if (mouth)
+      packet(mouth.turn, "cut", {
+        title: "You talked over it",
+        text: "The voice stopped so it could hear you.",
+      });
+    settle();
+    mouth = undefined;
+    soundUntil = 0;
+    send({ t: "cut" });
   }
 
   function obey(command, turn) {
@@ -297,16 +334,25 @@ export function call(browser, speech) {
       if (running) dropping = brain?.turn;
       return send({ t: "cut" });
     }
+    if (command.id === "strict") {
+      strict = true;
+      mode();
+      return tell(turn, "Commands only.");
+    }
     if (command.id === "fresh") {
       useBrain(choice);
       return tell(turn, "Starting over.");
     }
     if (command.id === "local") {
+      strict = false;
       useBrain({ brain: "local", model: BRAINS.local.models[0] });
       return tell(turn, "A local model is thinking now.");
     }
     if (command.id === "claude") {
-      useBrain({ brain: "claude", model: BRAINS.claude.models[0] });
+      const back = strict && choice.brain === "claude";
+      strict = false;
+      if (back) mode();
+      else useBrain({ brain: "claude", model: BRAINS.claude.models[0] });
       return tell(turn, "Claude is thinking now.");
     }
     if (command.id === "timing")
@@ -500,21 +546,24 @@ export function call(browser, speech) {
       const now = Date.now();
       if (
         now < replayUntil + ECHO_MS &&
-        last &&
-        isEcho(
-          text,
-          last.parts.flatMap((p) => p.said),
-        )
-      )
-        return; // the replay, heard by the mic
+        isEcho(text, [...lately, ...(last?.parts.flatMap((p) => p.said) ?? [])])
+      ) {
+        held = false;
+        return;
+      } // the replay, heard by the mic
       handled = true;
       if (now < replayUntil) {
-        settle();
-        send({ t: "cut" });
+        if (strict) held = true;
+        else {
+          settle();
+          send({ t: "cut" });
+        }
       }
       send({ t: "heard", text });
     },
     said(text) {
+      lately.push(text.trim());
+      lately.splice(0, lately.length - 12);
       if (mouth) mouth.begun++;
       if (mouth?.part) {
         mouth.part.said.push(text.trim());
@@ -533,24 +582,25 @@ export function call(browser, speech) {
       }
       mouth?.part?.chunks.push(pcm);
       if (mouth?.then) return; // being finished quietly
+      soundUntil = Math.max(soundUntil, Date.now()) + pcm.length / 48;
       if (mouth?.part && last) last.until = Math.max(last.until, Date.now()) + pcm.length / 48;
       if (browser.readyState === 1) browser.send(pcm);
     },
     cut() {
-      if (mouth)
-        packet(mouth.turn, "cut", {
-          title: "You talked over it",
-          text: "The voice stopped so it could hear you.",
-        });
-      settle();
-      mouth = undefined;
-      send({ t: "cut" });
-    },
+      if (strict) held = true;
+      else shush();
+    }, // in Deterministic, only a real command stops the voice
     work(request) {
       if (!handled) return; // an echo of a replay
       const turn = utter ?? newUtterance();
       const command = commandFor(request.request);
-      if (command) return obey(command, turn);
+      const over = held;
+      held = false;
+      if (command) {
+        if (over) shush();
+        return obey(command, turn);
+      }
+      if (strict) return missed(turn);
       queue.push({ ...request, turn });
       void think();
     },
@@ -579,13 +629,14 @@ export function call(browser, speech) {
       note(
         "Starting speech to text and text to speech on the server. The first start takes up to half a minute.",
       );
+      strict = m.brain === "strict";
       const known = /^[MF][1-5]$/;
       for (const k of ["talk", "rule"]) if (known.test(m.voices?.[k])) voices[k] = m.voices[k];
       useBrain({ brain: BRAINS[m.brain] ? m.brain : "echo", model: m.model });
       const opened = await openLocalVoice({ server: await speech.ready(), events, open });
       if (!brain || browser.readyState !== 1) return opened.close();
       session = opened;
-      send({ t: "ready", brain: brain.label, ms: Date.now() - from });
+      send({ t: "ready", brain: strict ? "Deterministic" : brain.label, ms: Date.now() - from });
     } catch (error) {
       note(`Could not start: ${error.message}`, "error");
       end();
