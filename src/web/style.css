@@ -494,3 +494,42 @@ ol.path li.on {
 .parts button:disabled {
   opacity: 1;
 }
+
+#clicks {
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 10px 12px;
+  margin: 10px 0 0;
+  display: grid;
+  gap: 8px;
+}
+#clicks[hidden] {
+  display: none;
+}
+#clicks p {
+  margin: 0;
+}
+#clicks[data-state="dictating"] {
+  border-color: var(--hi);
+  background: var(--hi-soft);
+}
+#clicks[data-state="review"] {
+  border-color: var(--warn);
+}
+#clicks button {
+  flex: 1;
+  padding: 10px 8px;
+}
+#clicks button:disabled {
+  opacity: 0.45;
+}
+#c-state {
+  font-size: 20px;
+  margin-right: 6px;
+}
+#c-hint {
+  color: var(--dim);
+}
+#c-draft {
+  font-size: 17px;
+}

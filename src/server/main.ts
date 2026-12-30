@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import http, { type IncomingMessage, type ServerResponse } from "node:http";
 import https from "node:https";
 import { WebSocketServer } from "ws";
+import type { ClickSetup } from "../shared/messages.ts";
 import { localSpeechServer } from "../speech/server.ts";
 import { BRAINS } from "./brain.ts";
 import { browserCode } from "./browser-code.ts";
@@ -17,6 +18,7 @@ const PAGES: Record<string, [file: string, type: string]> = {
   "/app.ts": ["app.ts", JS],
   "/dom.ts": ["dom.ts", JS],
   "/flow.ts": ["flow.ts", JS],
+  "/clicks.ts": ["clicks.ts", JS],
   "/icons.ts": ["icons.ts", JS],
   "/mic.ts": ["mic.ts", JS],
   "/files.ts": ["files.ts", JS],
@@ -28,6 +30,10 @@ const PAGES: Record<string, [file: string, type: string]> = {
   "/icon-512.png": ["icon-512.png", "image/png"],
 };
 
+const CLICKS: ClickSetup = {
+  detector: config.clicks.command.length > 0,
+  sounds: config.clicks.sounds,
+};
 const speech = localSpeechServer({ folder: config.speech, env: () => process.env });
 
 const json = (response: ServerResponse, data: unknown) =>
@@ -40,6 +46,7 @@ function handle(request: IncomingMessage, response: ServerResponse) {
   if (path === "/brains.json") return json(response, BRAINS);
   if (path === "/notes.json") return json(response, { kinds: KINDS, notes: readNotes() });
   if (path === "/commands.json") return json(response, COMMANDS);
+  if (path === "/clicks.json") return json(response, CLICKS);
   if (globalThis.codemap?.answer(path, request, response)) return; // the code map, when it is switched on
   const page = PAGES[path];
   if (!page) return response.writeHead(404).end("Not found");

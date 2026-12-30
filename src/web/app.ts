@@ -1,5 +1,14 @@
 // The page on your device: the microphone and speaker, the call to the server, and the Voice and Brain tabs.
-import type { BrainId, Brains, Command, NoteList, ToPage, ToServer } from "../shared/messages.ts";
+import type {
+  BrainId,
+  Brains,
+  ClickAct,
+  Command,
+  NoteList,
+  ToPage,
+  ToServer,
+} from "../shared/messages.ts";
+import { clicksPanel, showClicks, showNoise } from "./clicks.ts";
 import { $, el } from "./dom.ts";
 import { callStarted, filesTab, turnLost } from "./files.ts";
 import { clearFlow, loadNow, loads, packet, parts, state, total } from "./flow.ts";
@@ -74,10 +83,31 @@ for (const [id, start] of [
   };
 }
 
-// "I didn't get that": two short falling notes, over whatever is playing.
-function tone() {
+for (const id of ["listen", "boost"]) {
+  try {
+    input(id).value = localStorage.getItem(id) ?? input(id).value;
+  } catch {
+    /* private window */
+  }
+  $(id).onchange = () => {
+    try {
+      localStorage.setItem(id, input(id).value);
+    } catch {
+      /* private window */
+    }
+  };
+}
+
+// Short notes, over whatever is playing. Two that fall mean "I didn't get that"; the others go with clicks.
+const TONES: Partial<Record<ClickAct | "missed", number[]>> = {
+  missed: [392, 262],
+  start: [523, 784],
+  stop: [523],
+  submit: [523, 659, 784],
+};
+function tone(kind: ClickAct | "missed" = "missed") {
   if (!audio) return;
-  for (const [i, pitch] of [392, 262].entries()) {
+  for (const [i, pitch] of (TONES[kind] ?? []).entries()) {
     const at = audio.currentTime + 0.02 + i * 0.14;
     const note = audio.createOscillator();
     const loud = audio.createGain();
@@ -271,14 +301,16 @@ function receive(m: ToPage) {
     pickBrain();
     if (m.model) input("model").value = m.model;
   }
+  if (m.t === "clicks") showClicks(m);
+  if (m.t === "noise") showNoise(m);
   if (m.t === "tone") {
-    tone();
-    add(el("p", "No command matched, so nothing was done.", "dropped"));
+    tone(m.kind);
+    if (!m.kind) add(el("p", "No command matched, so nothing was done.", "dropped"));
   }
   if (m.t === "mind") mind(m);
   if (m.t === "ready") {
     live = true;
-    status("Listening. Talk now.");
+    status(byClick() ? "Ready. Start when you like." : "Listening. Talk now.");
     void stayAwake();
     go.disabled = false;
   }
@@ -337,6 +369,7 @@ function receive(m: ToPage) {
   }
   if (m.t === "ended") stop();
 }
+const byClick = () => input("listen").value === "clicks";
 const tell = (m: ToServer) => {
   if (socket?.readyState === 1) socket.send(JSON.stringify(m));
 };
@@ -354,11 +387,13 @@ async function start() {
     const { audioSession } = navigator as { audioSession?: { type: string } };
     if (audioSession) audioSession.type = "play-and-record"; // iPhone: hear and speak at once
     audio = new AudioContext();
+    const clean = !byClick(); // filters made for speech can wipe a click out
+    clicksPanel(!clean, tell);
     stream = await navigator.mediaDevices.getUserMedia({
       audio: {
-        echoCancellation: true,
-        noiseSuppression: true,
-        autoGainControl: true,
+        echoCancellation: clean,
+        noiseSuppression: clean,
+        autoGainControl: clean,
         channelCount: 1,
       },
     });
@@ -377,6 +412,8 @@ async function start() {
       tell({
         t: "start",
         brain: input("brain").value,
+        listen: byClick() ? "clicks" : "open",
+        boost: Number(input("boost").value),
         model: input("model").value,
         voices: { talk: input("voice-talk").value, rule: input("voice-rule").value },
         instructions: input("instructions").value,
@@ -412,6 +449,7 @@ function stop() {
   const old = socket;
   audio = stream = socket = undefined;
   live = false;
+  clicksPanel(false);
   current = undefined;
   thinking = false;
   turns = new Map();

@@ -13,8 +13,15 @@
 <h1>Chatsworth</h1>
 <div class="bar"><button type="button" id="go">Start call</button>
 <label>Brain <select id="brain"><option value="claude">Claude</option><option value="local">Local model</option><option value="tiny">Tiny model</option><option value="strict">Deterministic</option><option value="echo">Echo (no model)</option></select></label>
-<label>Model <select id="model"></select></label></div>
+<label>Model <select id="model"></select></label>
+<label>Listen <select id="listen"><option value="open">Hands-free</option><option value="clicks">With clicks</option></select></label></div>
 <p id="status">Not in a call.</p><meter id="level" min="0" max="0.3" value="0" title="What your mic hears"></meter>
+<section id="clicks" hidden data-state="idle" aria-label="Talking with clicks">
+<p><b id="c-state">Idle</b> <span id="c-hint"></span></p>
+<textarea id="c-draft" rows="3" aria-label="Your draft" placeholder="Your words show here before anything is sent."></textarea>
+<div class="bar"><button type="button" id="c-start">Start</button><button type="button" id="c-stop">Stop</button><button type="button" id="c-submit">Submit</button><button type="button" id="c-clear">Clear</button></div>
+<p class="small" id="c-noise"></p>
+</section>
 </header>
 <section class="load" aria-label="How busy the server is">
 <div class="gauge" id="l-cpu"><span>Processor</span><b>–</b><u><i></i></u></div>
@@ -59,6 +66,14 @@
 <h2>Commands you can say</h2>
 <p class="small">Said on their own, these run the same way every time. The page matches the words itself, so they never reach the brain or join its chat. Pick Deterministic as the brain, or say “commands only”, and nothing else does anything: other words just get a tone.</p>
 <dl id="commands"></dl>
+<h2>Talking with clicks</h2>
+<p class="small">Pick “With clicks” under Listen before you start a call. Your words then count only between Start and Stop, and wait as a draft until you submit them. Say “scratch that” on its own to drop what you said last.</p>
+<p class="small" id="click-buttons">The buttons do it all. To do it with sounds from your mouth, name a click detector in the settings.</p>
+<div id="click-sounds" hidden>
+<dl id="click-list"></dl>
+<p class="bar"><label>Boost for clicks <select id="boost"><option>1</option><option>2</option><option>4</option><option>8</option></select></label></p>
+<p class="small">The microphone stays on so that it can hear the clicks. Raise the boost if yours show as “almost”: it changes only what the detector hears.</p>
+</div>
 <h2>Notes you can leave</h2>
 <p class="small">In Deterministic, start with one of these and keep talking. A pause of two and a half seconds ends the note. Each is saved as JSON on the server, with what was said just before it, for whoever works on the page.</p>
 <dl id="note-kinds"></dl>
