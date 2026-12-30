@@ -6,7 +6,7 @@ import { isEcho, meaningful, spokenSentences } from "../speech/words.ts";
 import { BRAINS, makeBrain } from "./brain.js";
 import { commandFor } from "./commands.ts";
 import { noteFor, saveNote, takeBack } from "./notes.ts";
-import { loadBetween, watchLoad } from "./load.js";
+import { loadBetween, watchLoad } from "./load.ts";
 
 // The brain puts this between the parts of a reply. The voice reads one part, then waits for "go next".
 export const BREAK = "%#%#";
