@@ -1,0 +1,19 @@
+// Settings: what is written here, then chatsworth.config.json, then a few environment variables.
+// chatsworth.config.example.json shows every one.
+import { existsSync, readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const ROOT = fileURLToPath(new URL("../..", import.meta.url));
+const FILE = resolve(ROOT, process.env.CHATSWORTH_CONFIG ?? "chatsworth.config.json");
+const given = existsSync(FILE) ? JSON.parse(readFileSync(FILE, "utf8")) : {};
+const DATA = resolve(ROOT, given.data ?? "data");
+
+export const config = {
+  host: given.host ?? "localhost", // only for the address printed at the start
+  port: Number(process.env.CHATSWORTH_PORT ?? given.port ?? 4400),
+  addresses: given.addresses ?? ["127.0.0.1"], // this computer only
+  cert: given.cert && resolve(ROOT, given.cert),
+  key: given.key && resolve(ROOT, given.key),
+  speech: resolve(DATA, "speech"),
+};
