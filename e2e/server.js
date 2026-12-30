@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url";
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
 const PORT = process.env.CHATSWORTH_PORT ?? "4410";
-const MAP = ["--disable-warning=ExperimentalWarning", "--import", "./src/codemap/node.js"];
+const MAP = ["--preload", "./src/codemap/start.ts"];
 
 export async function startServer({ map = false } = {}) {
   const notes = join(mkdtempSync(join(tmpdir(), "chatsworth-")), "notes.jsonl");

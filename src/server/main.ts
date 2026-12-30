@@ -26,12 +26,6 @@ const PAGES: Record<string, [file: string, type: string]> = {
   "/icon-512.png": ["icon-512.png", "image/png"],
 };
 
-declare global {
-  var codemap: { page: CodeMapPage; answer: CodeMapAnswer } | undefined;
-}
-type CodeMapPage = (file: string, body: Buffer) => string | Buffer;
-type CodeMapAnswer = (path: string, request: IncomingMessage, response: ServerResponse) => boolean;
-
 const speech = localSpeechServer({ folder: config.speech, env: () => process.env });
 
 const json = (response: ServerResponse, data: unknown) =>
@@ -50,7 +44,7 @@ function handle(request: IncomingMessage, response: ServerResponse) {
   const [file, type] = page;
   response.writeHead(200, { "content-type": type, "cache-control": "no-store" });
   const source = readFileSync(new URL(`../web/${file}`, import.meta.url));
-  response.end(globalThis.codemap?.page(file, source) ?? source);
+  response.end(globalThis.codemap?.page(file, String(source)) ?? source);
 }
 
 const sockets = new WebSocketServer({ noServer: true, maxPayload: 65536 });

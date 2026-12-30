@@ -8,14 +8,13 @@
   "scripts": {
     "start": "bun src/server/main.ts",
     "format": "biome check --write .",
-    "start:map": "node --disable-warning=ExperimentalWarning --import ./src/codemap/node.js src/server/main.ts",
-    "test:calls": "node e2e/calls.js",
-    "test:page": "node e2e/page.js",
+    "start:map": "bun --preload ./src/codemap/start.ts src/server/main.ts",
+    "test:calls": "bun e2e/calls.js",
+    "test:page": "bun e2e/page.js",
     "type-check": "tsc --noEmit",
     "test": "bun test test"
   },
   "dependencies": {
-    "acorn": "^8.18.0",
     "typescript": "^5.9.3",
     "ws": "^8.18.0"
   },
