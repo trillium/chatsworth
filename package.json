@@ -6,9 +6,9 @@
   "license": "MIT",
   "type": "module",
   "scripts": {
-    "start": "node src/server/main.js",
+    "start": "node src/server/main.ts",
     "format": "biome check --write .",
-    "start:map": "node --disable-warning=ExperimentalWarning --import ./src/codemap/node.js src/server/main.js",
+    "start:map": "node --disable-warning=ExperimentalWarning --import ./src/codemap/node.js src/server/main.ts",
     "test:calls": "node e2e/calls.js",
     "test:page": "node e2e/page.js",
     "type-check": "tsc --noEmit"

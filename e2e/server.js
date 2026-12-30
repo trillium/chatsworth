@@ -11,7 +11,7 @@ const MAP = ["--disable-warning=ExperimentalWarning", "--import", "./src/codemap
 
 export async function startServer({ map = false } = {}) {
   const notes = join(mkdtempSync(join(tmpdir(), "chatsworth-")), "notes.jsonl");
-  const child = spawn(process.execPath, [...(map ? MAP : []), "src/server/main.js"], {
+  const child = spawn(process.execPath, [...(map ? MAP : []), "src/server/main.ts"], {
     cwd: ROOT,
     env: { ...process.env, CHATSWORTH_PORT: PORT, CHATSWORTH_NOTES: notes },
     stdio: ["ignore", "pipe", "inherit"],

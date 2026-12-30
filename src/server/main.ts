@@ -1,6 +1,6 @@
 // Serves the page and carries its calls.
 import { readFileSync } from "node:fs";
-import http from "node:http";
+import http, { type IncomingMessage, type ServerResponse } from "node:http";
 import https from "node:https";
 import { WebSocketServer } from "ws";
 import { localSpeechServer } from "../speech/server.ts";
@@ -11,7 +11,7 @@ import { config } from "./config.ts";
 import { KINDS, readNotes } from "./notes.ts";
 
 const JS = "text/javascript; charset=utf-8";
-const PAGES = {
+const PAGES: Record<string, [file: string, type: string]> = {
   "/": ["index.html", "text/html; charset=utf-8"],
   "/app.js": ["app.js", JS],
   "/flow.js": ["flow.js", JS],
@@ -26,24 +26,31 @@ const PAGES = {
   "/icon-512.png": ["icon-512.png", "image/png"],
 };
 
+declare global {
+  var codemap: { page: CodeMapPage; answer: CodeMapAnswer } | undefined;
+}
+type CodeMapPage = (file: string, body: Buffer) => string | Buffer;
+type CodeMapAnswer = (path: string, request: IncomingMessage, response: ServerResponse) => boolean;
+
 const speech = localSpeechServer({ folder: config.speech, env: () => process.env });
 
-const json = (response, data) =>
+const json = (response: ServerResponse, data: unknown) =>
   response
     .writeHead(200, { "content-type": "application/json", "cache-control": "no-store" })
     .end(JSON.stringify(data));
 
-function handle(request, response) {
-  const path = request.url.split("?")[0];
+function handle(request: IncomingMessage, response: ServerResponse) {
+  const path = (request.url ?? "/").split("?")[0] ?? "/";
   if (path === "/brains.json") return json(response, BRAINS);
   if (path === "/notes.json") return json(response, { kinds: KINDS, notes: readNotes() });
   if (path === "/commands.json") return json(response, COMMANDS);
   if (globalThis.codemap?.answer(path, request, response)) return; // the code map, when it is switched on
   const page = PAGES[path];
   if (!page) return response.writeHead(404).end("Not found");
-  response.writeHead(200, { "content-type": page[1], "cache-control": "no-store" });
-  const body = readFileSync(new URL(`../web/${page[0]}`, import.meta.url));
-  response.end(globalThis.codemap?.page(page[0], body) ?? body);
+  const [file, type] = page;
+  response.writeHead(200, { "content-type": type, "cache-control": "no-store" });
+  const source = readFileSync(new URL(`../web/${file}`, import.meta.url));
+  response.end(globalThis.codemap?.page(file, source) ?? source);
 }
 
 const sockets = new WebSocketServer({ noServer: true, maxPayload: 65536 });
