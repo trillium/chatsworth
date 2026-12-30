@@ -133,6 +133,20 @@ for (const b of document.querySelectorAll(".tabs button")) b.onclick = () => tab
 tab("flow");
 
 const flow = { packet, total, loads, load: loadNow };
+let awake; // keeps the phone's screen on during a call
+const stayAwake = async () => {
+  try {
+    awake = await navigator.wakeLock?.request("screen");
+  } catch {
+    /* not allowed now */
+  }
+};
+document.addEventListener("visibilitychange", () => {
+  if (live && document.visibilityState === "visible") {
+    void stayAwake();
+    void audio?.resume();
+  }
+});
 fetch("/commands.json")
   .then((r) => r.json())
   .then((list) =>
@@ -152,6 +166,7 @@ function receive(m) {
   if (m.t === "ready") {
     live = true;
     status("Listening. Talk now.");
+    void stayAwake();
     $("go").disabled = false;
   }
   if (m.t === "heard") {
@@ -289,6 +304,8 @@ function stop() {
   }
   for (const id of ["mic", "stt", "brain", "tts", "spk"]) light(id, false);
   $("level").value = 0;
+  void awake?.release();
+  awake = undefined;
   $("go").textContent = "Start call";
   $("go").disabled = false;
   status("Not in a call.");
