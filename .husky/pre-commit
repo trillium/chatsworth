@@ -1,0 +1,61 @@
+#!/usr/bin/env sh
+
+# --- Lock file guard ---
+# Rejects lock files from the wrong package manager. Canon uses pnpm.
+WRONG_LOCKS="package-lock.json yarn.lock bun.lockb"
+STAGED=$(git diff --cached --name-only)
+for lockfile in $WRONG_LOCKS; do
+  if echo "$STAGED" | grep -qx "$lockfile"; then
+    echo "error: $lockfile was staged but this project uses pnpm."
+    echo "  Run: git rm --cached $lockfile"
+    echo "  (You may also want to add it to .gitignore)"
+    exit 1
+  fi
+done
+
+# --- Large file guard (warning only) ---
+# Flags staged files over 250 lines to encourage decomposition.
+# Allowlist: .husky/large-files-allowlist.txt (one glob per line)
+LARGE_FILE_LIMIT=250
+ALLOWLIST=".husky/large-files-allowlist.txt"
+
+for file in $(git diff --cached --name-only --diff-filter=ACM); do
+  # Skip auto-exempt patterns: tests, deprecated, docs, config formats
+  case "$file" in
+    *.test.*|*.spec.*|*.stories.*) continue ;;
+    *deprecated*|*DEPRECATED*) continue ;;
+    *.md|*.mdx|*.toml|*.json|*.yaml|*.yml) continue ;;
+  esac
+
+  # Skip files in allowlist
+  if [ -f "$ALLOWLIST" ]; then
+    skip=false
+    while IFS= read -r pattern; do
+      case "$pattern" in \#*|"") continue ;; esac
+      case "$file" in $pattern) skip=true; break ;; esac
+    done < "$ALLOWLIST"
+    [ "$skip" = true ] && continue
+  fi
+
+  # Count lines (only for text files that exist)
+  [ -f "$file" ] || continue
+  lines=$(wc -l < "$file" | tr -d ' ')
+  if [ "$lines" -gt "$LARGE_FILE_LIMIT" ]; then
+    echo "warning: $file has $lines lines (limit: $LARGE_FILE_LIMIT). Consider decomposing."
+  fi
+done
+
+# --- Secret scanning (gitleaks) ---
+# Scans staged changes for secrets. Graceful degradation if not installed.
+if command -v gitleaks >/dev/null 2>&1; then
+  gitleaks protect --staged --verbose
+  if [ $? -ne 0 ]; then
+    echo ""
+    echo "error: gitleaks detected secrets in staged changes."
+    echo "  Remove the secrets before committing."
+    echo "  Bypass (rare): git commit --no-verify"
+    exit 1
+  fi
+else
+  echo "warning: gitleaks not installed. Skipping secret scan. (brew install gitleaks)"
+fi
