@@ -1,0 +1,134 @@
+// What the page and the server say to each other during a call.
+
+/** One hand-over in a call, drawn as an icon. */
+export type Stage =
+  | "mic"
+  | "words"
+  | "dropped"
+  | "missed"
+  | "noted"
+  | "command"
+  | "sent"
+  | "brain"
+  | "failed"
+  | "reply"
+  | "sound"
+  | "played"
+  | "cut";
+
+export type Fact = [name: string, value: string];
+
+/** What a stage carried. The page keeps the newest for each stage of an utterance `u`. */
+export type Packet = {
+  t: "packet";
+  u: number;
+  stage: Stage;
+  title: string;
+  live?: boolean;
+  ms?: number;
+  from?: number;
+  to?: number;
+  text?: string;
+  raw?: string;
+  facts?: Fact[];
+};
+
+/** What a brain is doing until its words come. */
+export type Phase = "line" | "loading" | "asked" | "reading" | "thinking" | "writing";
+
+export type BrainId = "claude" | "local" | "tiny" | "echo";
+/** What answers: a brain, or in Deterministic nothing but the listed commands. */
+export type Answerer = BrainId | "strict";
+export type Brains = Record<BrainId, { name: string; models: string[]; marks?: boolean }>;
+
+export type ChatMessage = { role: "system" | "user" | "assistant"; content: string };
+
+export type Tokens = {
+  read: number;
+  wrote: number;
+  cached?: number;
+  thinking?: number;
+  perSecond?: number;
+  loadMs?: number;
+};
+
+export type Tool = "speech" | "claude" | "ollama";
+/** How busy the server was while something ran. */
+export type Load = { cpu: number; gpu: number; cores: number; tools: Record<Tool, number> };
+/** How busy the server is now. JSON turns a graphics reading that failed into null. */
+export type LoadNow = {
+  from: number;
+  at: number;
+  cpu?: number;
+  gpu: number | null;
+  memoryUsed: number;
+  memoryAll: number;
+  cores: number;
+  tools: Partial<Record<Tool, { cores: number; memory: number }>>;
+};
+
+export type Voices = { talk: string; rule: string };
+
+export type ToPage =
+  | Packet
+  | { t: "note"; kind: string; text: string }
+  | { t: "ready"; brain: string; ms: number }
+  | { t: "brain"; label: string; brain: Answerer; model?: string }
+  | { t: "load"; now: LoadNow }
+  | { t: "loads"; u: number; found: Partial<Record<Stage, Load>> }
+  | { t: "parts"; u: number; parts: string[]; at: number; more: boolean }
+  | { t: "state"; u: number; phase?: Phase; detail?: string; words: number }
+  | { t: "total"; u: number; ms: number; brainMs?: number; firstMs?: number; who?: string }
+  | { t: "mind"; n: number; at: number; title: string; text?: string; raw?: string }
+  | {
+      t: "sent";
+      n: number;
+      keepsChat?: boolean;
+      to: string;
+      instructions: string;
+      earlier: ChatMessage[];
+      earlierTurns: number;
+      latest: string;
+    }
+  | { t: "delta"; n: number; piece: string }
+  | {
+      t: "reply";
+      n: number;
+      reply: string;
+      error?: string;
+      first?: number;
+      whole?: number;
+      newer?: boolean;
+    }
+  | { t: "sound"; n: number; ms: number }
+  | { t: "heard" | "said"; text: string }
+  | { t: "cut" | "tone" | "noted" | "ended" };
+
+export type ToServer =
+  | {
+      t: "start";
+      brain: string;
+      model?: string;
+      voices?: Partial<Voices>;
+      instructions?: string;
+    }
+  | { t: "stop" }
+  | { t: "go"; i: number };
+
+export type Command = { id: string; say: string[]; does: string };
+
+export type NoteKind = "suggestion" | "expectation" | "dissatisfied";
+export type Note = {
+  id: string;
+  at: string;
+  status: string;
+  type: NoteKind;
+  word: string;
+  text: string;
+  said: string;
+  context?: unknown;
+};
+export type NoteList = {
+  kinds: { type: NoteKind; say: string[]; does: string }[];
+  notes: Note[];
+};
