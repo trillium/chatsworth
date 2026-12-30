@@ -3,4 +3,6 @@
 //   loaded    Node asked for the file's code (module hook), or the server read the file (wrapped fs reads)
 //   ran       a counting call at the start of every function, added as the file is loaded (instrument.js)
 //   trouble   every catch and .catch reports the error it was given; Node reports one that nobody caught
+//   programs  Node's own notices when it starts a program or makes a request (programs.js)
 import "./core.js";
+import "./programs.js";
