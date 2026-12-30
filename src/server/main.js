@@ -5,7 +5,7 @@ import https from "node:https";
 import { WebSocketServer } from "ws";
 import { localSpeechServer } from "../speech/server.ts";
 import { BRAINS } from "./brain.ts";
-import { call } from "./call.js";
+import { call } from "./call.ts";
 import { COMMANDS } from "./commands.ts";
 import { config } from "./config.ts";
 import { KINDS, readNotes } from "./notes.ts";

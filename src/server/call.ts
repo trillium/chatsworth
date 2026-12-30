@@ -1,68 +1,169 @@
 // One call: browser mic -> speech server -> command or brain -> speech server -> browser speaker.
 // Every hand-over is sent to the page as a "packet", which it draws as an icon.
 import WebSocket from "ws";
+import type {
+  BrainId,
+  Command,
+  Fact,
+  Load,
+  Note,
+  NoteKind,
+  Packet,
+  Phase,
+  Stage,
+  Tokens,
+  ToPage,
+  ToServer,
+  Voices,
+} from "../shared/messages.ts";
+import type { LocalSpeechServer } from "../speech/server.ts";
+import type { OpenSocket, VoiceEvents, VoiceSession } from "../speech/session.ts";
 import { openLocalVoice } from "../speech/voice.ts";
 import { isEcho, meaningful, spokenSentences } from "../speech/words.ts";
-import { BRAINS, makeBrain } from "./brain.ts";
+import { BRAINS, type Brain, BusyError, makeBrain, type State, type Watch } from "./brain.ts";
 import { commandFor } from "./commands.ts";
-import { noteFor, saveNote, takeBack } from "./notes.ts";
 import { loadBetween, watchLoad } from "./load.ts";
+import { type NoteStart, noteFor, saveNote, takeBack } from "./notes.ts";
 
 // The brain puts this between the parts of a reply. The voice reads one part, then waits for "go next".
 export const BREAK = "%#%#";
 const FORMAT = `Split your reply into short parts with ${BREAK} between them, like this: first part ${BREAK} second part ${BREAK} third part. Each part is one or two spoken sentences that make sense alone, so never break in the middle of a sentence. The person hears the first part, then asks for each next one, so put the answer first and what matters less later. Use one part when that is enough, and never more than six. Never mention the parts or the marks.`;
 const ECHO_MS = 1500;
 const NOTE_MS = 2500; // a pause this long ends a spoken note
-const s1 = (ms) => `${(ms / 1000).toFixed(1)} s`;
-const spokenSeconds = (ms) => `${(ms / 1000).toFixed(1)} seconds`;
+const s1 = (ms: number) => `${(ms / 1000).toFixed(1)} s`;
+const spokenSeconds = (ms: number) => `${(ms / 1000).toFixed(1)} seconds`;
+const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
+const isBrain = (name: string): name is BrainId => Object.hasOwn(BRAINS, name);
 
-export function call(browser, speech) {
-  let session,
-    brain,
-    choice,
-    instructions = "",
-    turns = 0,
-    running = false,
-    handled = false,
-    speaking,
-    unwatch;
-  let utterances = 0,
-    utter,
-    silence = 800; // utter: what is being said now
-  let mouth,
-    last,
-    replayUntil = 0,
-    dropping; // mouth: what is being read out; last: the last reply, in parts, with their sound
-  let strict = false,
-    held = false,
-    soundUntil = 0; // strict: only listed commands act; held: words came while the voice was talking
-  let voices = { talk: "F1", rule: "M1" };
-  let noting,
-    saved,
-    recent = []; // noting: a note still being said; saved: the last one; recent: what was just said, and what came of it
-  let asked = "",
-    marks = true; // marks: this brain puts %#%# between parts; otherwise each sentence is one
-  const lately = []; // what the voice said lately, to know its echo
-  const queue = [];
-  const send = (m) => browser.readyState === 1 && browser.send(JSON.stringify(m));
-  const note = (text, kind = "note") => send({ t: "note", kind, text });
+type Choice = { brain: BrainId; model?: string };
 
-  function packet(turn, stage, p) {
+/** One thing you said, from its first sound to the answer. A tap on the page has `u` 0. */
+type Turn = {
+  u: number;
+  start: number;
+  /** When you stopped talking, and when that was sure. */
+  stopped?: number;
+  end?: number;
+  /** When each stage ran, to look up how busy the server was. */
+  ran: Partial<Record<Stage, [from: number, to: number]>>;
+  firstMs?: number;
+  readyMs?: number;
+  brainMs?: number;
+  total?: number;
+  tokens?: Tokens;
+};
+
+type Doing = { at: number; words: number; phase?: Phase; detail?: string };
+type Thinker = Brain & { turn?: Turn; doing?: Doing };
+
+/** One part of a reply, with its sound once that was made. */
+type Part = { text: string; chunks: Buffer[]; said: string[]; whole?: boolean };
+type Reply = {
+  turn: Turn;
+  parts: Part[];
+  at: number;
+  /** Which part plays from when. */
+  order: { i: number; from: number }[];
+  until: number;
+  /** Whether more parts are still being written. */
+  coming: boolean;
+  brainMs: number;
+  total?: number;
+  /** After "play all", each part starts the next. */
+  all?: boolean;
+  /** A part asked for before it was written. */
+  wanted?: { i: number; turn: Turn };
+};
+
+type Mouth = {
+  turn: Turn;
+  at: number;
+  made: number;
+  audio: number;
+  sentences: number;
+  begun: number;
+  first?: number;
+  part?: Part;
+  /** What to do once this part's sound is whole; until then it stays quiet. */
+  after?: () => void;
+};
+
+type OpenNote = {
+  turn: Turn;
+  type: NoteKind;
+  word: string;
+  text: string[];
+  said: string[];
+  context: unknown;
+  timer?: NodeJS.Timeout;
+};
+
+/** The parts read here of what the speech server says. */
+type SpeechReport = {
+  type?: string;
+  text?: string;
+  silence?: number;
+  ms?: number;
+  audioMs?: number;
+};
+
+export function call(browser: WebSocket, speech: LocalSpeechServer) {
+  let session: VoiceSession | undefined;
+  let brain: Thinker | undefined;
+  let choice: Choice = { brain: "echo" };
+  let instructions = "";
+  let turns = 0;
+  let running = false;
+  let handled = false;
+  let speaking: { n: number; at: number } | undefined;
+  let unwatch: (() => void) | undefined;
+  let utterances = 0;
+  /** What is being said now. */
+  let utter: Turn | undefined;
+  let silence = 800;
+  /** What is being read out. */
+  let mouth: Mouth | undefined;
+  /** The last reply, in parts, with their sound. */
+  let last: Reply | undefined;
+  let replayUntil = 0;
+  /** A turn whose reply is no longer wanted. */
+  let dropping: Turn | undefined;
+  /** Only listed commands act. */
+  let strict = false;
+  /** Words came while the voice was talking. */
+  let held = false;
+  let soundUntil = 0;
+  const voices: Voices = { talk: "F1", rule: "M1" };
+  /** A note still being said. */
+  let noting: OpenNote | undefined;
+  /** The last note saved in this call. */
+  let saved: Note | undefined;
+  /** What was just said, and what came of it. */
+  let recent: { said: string; became: string }[] = [];
+  let asked = "";
+  /** Whether this brain puts the marks between parts; otherwise each sentence is one. */
+  let marks = true;
+  /** What the voice said lately, to know its echo. */
+  const lately: string[] = [];
+  const queue: { request: string; turn: Turn }[] = [];
+  const send = (m: ToPage) => browser.readyState === 1 && browser.send(JSON.stringify(m));
+  const note = (text: string, kind = "note") => send({ t: "note", kind, text });
+
+  function packet(turn: Turn, stage: Stage, p: Omit<Packet, "t" | "u" | "stage">) {
     if (!turn.u) return; // a tap, not something said
-    turn.ran ??= {};
     if (p.from && p.to) turn.ran[stage] = [p.from, p.to];
     send({ t: "packet", u: turn.u, stage, ...p });
   }
-  const newUtterance = (start = Date.now()) => ({ u: ++utterances, start });
-  const loads = (turn) =>
+  const newUtterance = (start = Date.now()): Turn => ({ u: ++utterances, start, ran: {} });
+  const loads = (turn: Turn) =>
     setTimeout(() => {
-      const found = {};
-      for (const [stage, [from, to]] of Object.entries(turn.ran ?? {}))
-        found[stage] = loadBetween(from, to);
+      const found: Partial<Record<Stage, Load>> = {};
+      for (const [stage, [from, to]] of Object.entries(turn.ran))
+        found[stage as Stage] = loadBetween(from, to);
       send({ t: "loads", u: turn.u, found });
     }, 700);
 
-  function heardFinal(text, ms) {
+  function heardFinal(text: string, ms?: number) {
     utter ??= newUtterance();
     const turn = utter;
     turn.end = Date.now();
@@ -102,13 +203,13 @@ export function call(browser, speech) {
     });
   }
 
-  function spoke(m) {
-    // what the speaking side reports
+  // What the speaking side reports.
+  function spoke(m: SpeechReport) {
     if (!mouth || m.type !== "done" || mouth.sentences >= mouth.begun) return; // or not one of ours: it was cut off
     mouth.made += m.ms ?? 0;
     mouth.audio += m.audioMs ?? 0;
     mouth.sentences++;
-    const { turn, at, part, then } = mouth;
+    const { turn, at, part, after } = mouth;
     packet(turn, "sound", {
       title: "Text to speech",
       ms: mouth.made,
@@ -130,34 +231,27 @@ export function call(browser, speech) {
     loads(turn);
     if (!part || mouth.sentences < spokenSentences(part.text).length) return;
     part.whole = true;
-    if (then) {
+    if (after) {
       mouth = undefined;
-      then();
+      after();
     } else onward(turn);
   }
 
-  const open = (url, headers) => {
+  const open: OpenSocket = (url, headers) => {
     const socket = new WebSocket(url, { headers });
     const listening = url.endsWith("/listen");
     if (!listening) {
       // the brain's words in one voice, the page's own in the other
-      const plain = socket.send.bind(socket);
-      socket.send = (data, ...rest) => {
+      const plain = socket.send.bind(socket) as (data: string | Buffer) => void;
+      socket.send = (data: string | Buffer) => {
         const m = typeof data === "string" ? JSON.parse(data) : undefined;
-        plain(
-          m?.type === "speak"
-            ? JSON.stringify({
-                ...m,
-                voice: `supertonic-${mouth?.part ? voices.talk : voices.rule}`,
-              })
-            : data,
-          ...rest,
-        );
+        const voice = `supertonic-${mouth?.part ? voices.talk : voices.rule}`;
+        plain(m?.type === "speak" ? JSON.stringify({ ...m, voice }) : data);
       };
     }
     socket.on("message", (data, binary) => {
       if (binary) return;
-      let m;
+      let m: SpeechReport;
       try {
         m = JSON.parse(String(data));
       } catch {
@@ -182,12 +276,12 @@ export function call(browser, speech) {
   };
 
   // Reads out words that no model wrote.
-  function tell(turn, text) {
+  function tell(turn: Turn, text: string) {
     mouth = { turn, at: Date.now(), made: 0, audio: 0, sentences: 0, begun: 0 };
     session?.sendResult("command", text, true);
   }
 
-  const parts = () =>
+  const parts = (last: Reply) =>
     send({
       t: "parts",
       u: last.turn.u,
@@ -197,13 +291,14 @@ export function call(browser, speech) {
     });
 
   // Reads one part out: from memory when its sound was made before, otherwise as new speech.
-  function playPart(turn, i) {
-    const part = last.parts[i],
-      now = Date.now();
+  function playPart(turn: Turn, i: number) {
+    const part = last?.parts[i];
+    if (!last || !part) return;
+    const now = Date.now();
     last.wanted = undefined;
     last.at = i;
     last.order.push({ i, from: Math.max(now, last.until) });
-    parts();
+    parts(last);
     if (!part.whole) {
       part.chunks = [];
       part.said = [];
@@ -230,7 +325,7 @@ export function call(browser, speech) {
   }
 
   // After "play all", each part starts the next.
-  function onward(turn) {
+  function onward(turn: Turn) {
     if (!last?.all) return;
     if (last.at + 1 < last.parts.length) playPart(turn, last.at + 1);
     else if (last.coming) last.wanted = { i: last.at + 1, turn };
@@ -246,7 +341,7 @@ export function call(browser, speech) {
     last.wanted = undefined;
   }
 
-  function go(turn, i, all = false) {
+  function go(turn: Turn, i: number, all = false) {
     if (!last) return tell(turn, "There is nothing to play yet.");
     if (i < 0) return tell(turn, "That was the first part.");
     if (i >= last.parts.length && !last.coming)
@@ -257,49 +352,48 @@ export function call(browser, speech) {
   }
 
   // A part tapped on the page. Sound still being made is finished quietly first, and kept.
-  function tapped(i) {
+  function tapped(i: number) {
     if (!last?.parts[i]) return;
     settle();
     send({ t: "cut" });
-    const turn = { u: 0, ran: {} };
-    if (mouth?.part && !mouth.part.whole) mouth.then = () => go(turn, i);
+    const turn: Turn = { u: 0, start: Date.now(), ran: {} };
+    if (mouth?.part && !mouth.part.whole) mouth.after = () => go(turn, i);
     else go(turn, i);
   }
 
-  function useBrain(next) {
+  function setBrain(next: Choice) {
     brain?.close();
     queue.length = 0;
     choice = next;
-    const watch = (e) => {
+    const watch: Watch = (e) => {
       send({ t: "mind", n: turns, at: Date.now(), ...e });
       if (e.tokens && brain?.turn) brain.turn.tokens = e.tokens;
     };
     // What the brain is really doing, for the page. Signs of life are passed on at most four times a second.
-    const state = (s) => {
+    const state: State = (s) => {
       const p = mine?.doing;
-      if (!p || mine !== brain) return;
+      if (!p || !mine?.turn || mine !== brain) return;
       const changed = s.phase && s.phase !== p.phase;
       Object.assign(p, s);
       if (!changed && Date.now() - p.at < 250) return;
       p.at = Date.now();
       send({ t: "state", u: mine.turn.u, phase: p.phase, detail: p.detail, words: p.words });
     };
-    let mine;
-    marks = BRAINS[choice.brain]?.marks !== false;
+    let mine: Thinker | undefined;
+    marks = BRAINS[choice.brain].marks !== false;
     instructions = marks ? `${asked}\n\n${FORMAT}` : asked;
     brain = mine = makeBrain({ ...choice, instructions, watch, state });
     mode();
   }
 
-  const mode = () =>
-    send(
-      strict
-        ? { t: "brain", label: "Deterministic", brain: "strict" }
-        : { t: "brain", label: brain.label, brain: choice.brain, model: choice.model },
-    );
+  const thinking = () => brain;
+  function mode() {
+    if (strict) send({ t: "brain", label: "Deterministic", brain: "strict" });
+    else if (brain) send({ t: "brain", label: brain.label, ...choice });
+  }
 
   // A note stays open for a moment, so a pause for breath doesn't end it.
-  function takeNote(turn, found, said) {
+  function takeNote(turn: Turn, found: NoteStart, said: string) {
     noting = {
       turn,
       type: found.type,
@@ -320,6 +414,7 @@ export function call(browser, speech) {
     waitNote();
   }
   function waitNote() {
+    if (!noting) return;
     clearTimeout(noting.timer);
     const wait = noting.text.length ? NOTE_MS : 10000;
     noting.timer = setTimeout(
@@ -327,12 +422,15 @@ export function call(browser, speech) {
       wait,
     );
   }
-  function closeNote(quietly) {
+  function closeNote(quietly = false) {
     if (!noting) return;
     const { turn, type, word, text, said, context, timer } = noting;
     clearTimeout(timer);
     noting = undefined;
-    if (!text.length) return quietly || tell(turn, "Nothing saved.");
+    if (!text.length) {
+      if (!quietly) tell(turn, "Nothing saved.");
+      return;
+    }
     saved = saveNote({ type, word, text: text.join(" "), said: said.join(" "), context });
     packet(turn, "noted", {
       title: `Saved: ${type}`,
@@ -344,11 +442,11 @@ export function call(browser, speech) {
       ],
     });
     send({ t: "noted" });
-    if (!quietly) tell(turn, `${type[0].toUpperCase()}${type.slice(1)} saved.`);
+    if (!quietly) tell(turn, `${type.charAt(0).toUpperCase()}${type.slice(1)} saved.`);
   }
 
   // Deterministic, and nothing on the list matches: a tone, and nothing else changes.
-  function missed(turn) {
+  function missed(turn: Turn) {
     replayUntil = Math.max(replayUntil, soundUntil); // the voice plays on, so its echo still has to be known
     packet(turn, "missed", {
       title: "Not recognized",
@@ -373,7 +471,7 @@ export function call(browser, speech) {
     send({ t: "cut" });
   }
 
-  function obey(command, turn) {
+  function obey(command: Command, turn: Turn) {
     packet(turn, "command", {
       title: `Command: ${command.say[0]}`,
       text: command.does,
@@ -415,24 +513,24 @@ export function call(browser, speech) {
       return tell(turn, "Commands only.");
     }
     if (command.id === "fresh") {
-      useBrain(choice);
+      setBrain(choice);
       return tell(turn, "Starting over.");
     }
     if (command.id === "local") {
       strict = false;
-      useBrain({ brain: "local", model: BRAINS.local.models[0] });
+      setBrain({ brain: "local", model: BRAINS.local.models[0] });
       return tell(turn, "A local model is thinking now.");
     }
     if (command.id === "tiny") {
       strict = false;
-      useBrain({ brain: "tiny", model: BRAINS.tiny.models[0] });
+      setBrain({ brain: "tiny", model: BRAINS.tiny.models[0] });
       return tell(turn, "The tiny model is thinking now.");
     }
     if (command.id === "claude") {
       const back = strict && choice.brain === "claude";
       strict = false;
       if (back) mode();
-      else useBrain({ brain: "claude", model: BRAINS.claude.models[0] });
+      else setBrain({ brain: "claude", model: BRAINS.claude.models[0] });
       return tell(turn, "Claude is thinking now.");
     }
     if (command.id === "timing")
@@ -446,7 +544,7 @@ export function call(browser, speech) {
   }
 
   // From your last word to the first sound back.
-  function total(turn, soundAt, who) {
+  function total(turn: Turn, soundAt: number, who?: string) {
     if (turn.total || !turn.stopped) return;
     turn.total = soundAt - turn.stopped;
     send({
@@ -462,12 +560,12 @@ export function call(browser, speech) {
   async function think() {
     if (running) return;
     running = true;
-    while (queue.length && brain) {
-      const { request, turn } = queue.shift();
-      const mine = brain,
-        n = ++turns,
-        started = Date.now(),
-        earlier = [...mine.context];
+    for (let next = queue.shift(); next && brain; next = queue.shift()) {
+      const { request, turn } = next;
+      const mine = brain;
+      const n = ++turns;
+      const started = Date.now();
+      const earlier = [...mine.context];
       mine.turn = turn;
       send({
         t: "sent",
@@ -504,11 +602,11 @@ export function call(browser, speech) {
       });
       packet(turn, "brain", { title: "Thinking", live: true, facts: [["Done by", mine.label]] });
       try {
-        let first,
-          sofar = "",
-          reading;
+        let first: number | undefined;
+        let sofar = "";
+        let reading: Reply | undefined;
         // Speaks the first part as soon as it is whole, while the rest is still being written.
-        const hear = (text, ended) => {
+        const hear = (text: string, ended: boolean) => {
           const pieces = (marks ? text.split(BREAK) : text.split(/(?<=[^\d\s][.!?])\s+/)).map((p) =>
             p.trim(),
           );
@@ -538,23 +636,24 @@ export function call(browser, speech) {
           else if (wanted && ended) {
             reading.wanted = undefined;
             if (!reading.all) tell(wanted.turn, "That was the last part.");
-          } else parts();
+          } else parts(reading);
         };
-        mine.doing = { at: 0, words: 0 };
+        const doing: Doing = { at: 0, words: 0 };
+        mine.doing = doing;
         const reply = await mine.reply(request, (piece) => {
           turn.firstMs = first ??= Date.now() - started;
           sofar += piece;
           hear(sofar, false);
-          mine.doing.words = sofar.split(/\s+/).filter(Boolean).length;
+          doing.words = sofar.split(/\s+/).filter(Boolean).length;
           send({ t: "delta", n, piece });
         });
         mine.doing = undefined;
         if (mine !== brain) continue;
-        const done = Date.now(),
-          k = turn.tokens;
+        const done = Date.now();
+        const k = turn.tokens;
         turn.brainMs = done - started;
         turn.firstMs = first ?? turn.brainMs;
-        const facts = [
+        const facts: Fact[] = [
           ["Done by", mine.label],
           ["First words after", s1(turn.firstMs)],
           ["All of it after", s1(turn.brainMs)],
@@ -572,7 +671,7 @@ export function call(browser, speech) {
           ]);
         if (k?.perSecond)
           facts.push(["Writing speed", `${k.perSecond.toFixed(0)} tokens a second`]);
-        if (k?.loadMs > 500) facts.push(["Loading the model", s1(k.loadMs)]);
+        if (k?.loadMs && k.loadMs > 500) facts.push(["Loading the model", s1(k.loadMs)]);
         packet(turn, "brain", {
           title: "Thinking",
           ms: turn.brainMs,
@@ -581,7 +680,8 @@ export function call(browser, speech) {
           facts,
         });
         hear(reply, true);
-        const newer = !reading;
+        const spoken = reading as Reply | undefined; // hear() sets it
+        const newer = !spoken;
         packet(turn, "reply", {
           title: "The reply",
           text: reply
@@ -589,32 +689,34 @@ export function call(browser, speech) {
             .map((p) => p.trim())
             .join("\n\n"),
           raw: reply,
-          facts: newer
-            ? [["Read out", "No, you had moved on"]]
-            : [
-                ["Parts", String(reading.parts.length)],
-                ["First part ready after", s1(turn.readyMs)],
-              ],
+          facts: spoken
+            ? [
+                ["Parts", String(spoken.parts.length)],
+                ["First part ready after", s1(spoken.brainMs)],
+              ]
+            : [["Read out", "No, you had moved on"]],
         });
         send({ t: "reply", n, reply, first, whole: turn.brainMs, newer });
         loads(turn);
       } catch (error) {
+        const busy = error instanceof BusyError;
+        const why = messageOf(error);
         mine.doing = undefined;
         if (last?.turn === turn) last.coming = false;
         if (mine !== brain) continue;
         packet(turn, "brain", {
-          title: error.busy ? "Gave up waiting" : "Stopped",
+          title: busy ? "Gave up waiting" : "Stopped",
           ms: Date.now() - started,
           facts: [["Done by", mine.label]],
         });
         packet(turn, "failed", {
-          title: error.busy ? "The model was busy" : "The brain failed",
-          text: error.message,
+          title: busy ? "The model was busy" : "The brain failed",
+          text: why,
         });
-        send({ t: "reply", n, reply: "", error: error.message });
+        send({ t: "reply", n, reply: "", error: why });
         tell(
           turn,
-          error.busy
+          busy
             ? "That model is busy with other work. Say switch to Claude to keep talking."
             : "That did not finish. Something went wrong on my side.",
         );
@@ -623,7 +725,7 @@ export function call(browser, speech) {
     running = false;
   }
 
-  const events = {
+  const events: VoiceEvents = {
     heard(text) {
       const now = Date.now();
       if (
@@ -656,14 +758,14 @@ export function call(browser, speech) {
       if (mouth && !mouth.first) {
         mouth.first = Date.now();
         total(mouth.turn, mouth.first, mouth.turn === last?.turn ? brain?.label : "command");
-        if (mouth.turn === last?.turn) last.total = mouth.turn.total;
+        if (last && mouth.turn === last.turn) last.total = mouth.turn.total;
       }
       if (speaking && mouth?.part) {
         send({ t: "sound", n: speaking.n, ms: Date.now() - speaking.at });
         speaking = undefined;
       }
       mouth?.part?.chunks.push(pcm);
-      if (mouth?.then) return; // being finished quietly
+      if (mouth?.after) return; // being finished quietly
       soundUntil = Math.max(soundUntil, Date.now()) + pcm.length / 48;
       if (mouth?.part && last) last.until = Math.max(last.until, Date.now()) + pcm.length / 48;
       if (browser.readyState === 1) browser.send(pcm);
@@ -678,11 +780,11 @@ export function call(browser, speech) {
       const command = commandFor(request.request);
       const over = held;
       held = false;
-      const said = request.request,
-        was = (became) => {
-          recent.push({ said, became });
-          recent = recent.slice(-6);
-        };
+      const said = request.request;
+      const was = (became: string) => {
+        recent.push({ said, became });
+        recent = recent.slice(-6);
+      };
       if (command) {
         if (over) shush();
         if (command.id !== "scratch") closeNote(true);
@@ -707,7 +809,7 @@ export function call(browser, speech) {
         return missed(turn);
       }
       was("sent to the brain");
-      queue.push({ ...request, turn });
+      queue.push({ request: said, turn });
       void think();
     },
     closed(why) {
@@ -726,7 +828,7 @@ export function call(browser, speech) {
     send({ t: "ended" });
   }
 
-  async function start(m) {
+  async function start(m: Extract<ToServer, { t: "start" }>) {
     if (session || brain) return;
     asked = String(m.instructions ?? "").slice(0, 4000);
     turns = 0;
@@ -738,21 +840,25 @@ export function call(browser, speech) {
       );
       strict = m.brain === "strict";
       const known = /^[MF][1-5]$/;
-      for (const k of ["talk", "rule"]) if (known.test(m.voices?.[k])) voices[k] = m.voices[k];
-      useBrain({ brain: BRAINS[m.brain] ? m.brain : "echo", model: m.model });
+      for (const k of ["talk", "rule"] as const) {
+        const voice = m.voices?.[k];
+        if (voice && known.test(voice)) voices[k] = voice;
+      }
+      setBrain({ brain: isBrain(m.brain) ? m.brain : "echo", model: m.model });
       const opened = await openLocalVoice({ server: await speech.ready(), events, open });
-      if (!brain || browser.readyState !== 1) return opened.close();
+      const thinker = thinking();
+      if (!thinker || browser.readyState !== 1) return opened.close(); // the call ended meanwhile
       session = opened;
-      send({ t: "ready", brain: strict ? "Deterministic" : brain.label, ms: Date.now() - from });
+      send({ t: "ready", brain: strict ? "Deterministic" : thinker.label, ms: Date.now() - from });
     } catch (error) {
-      note(`Could not start: ${error.message}`, "error");
+      note(`Could not start: ${messageOf(error)}`, "error");
       end();
     }
   }
 
   browser.on("message", (data, binary) => {
-    if (binary) return session?.sendAudio(data);
-    let m;
+    if (binary) return session?.sendAudio(data as Buffer);
+    let m: ToServer;
     try {
       m = JSON.parse(String(data));
     } catch {
