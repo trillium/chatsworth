@@ -70,8 +70,17 @@ export async function readSounds() {
   return setup.detector;
 }
 
+/** A call that the page joins tells its sounds from the start, so the count starts over. */
+export function clearSounds() {
+  for (const r of rows.values()) {
+    r.heard = r.near = 0;
+    r.tally.textContent = "";
+  }
+  $("s-trail").replaceChildren();
+}
+
 /** Lights up the sound's row and lists it. Gives the line, to show elsewhere too. */
-export function heardSound(m: Extract<ToPage, { t: "noise" }>) {
+export function heardSound(m: Extract<ToPage, { t: "noise" }> & { ago?: number }) {
   const role = roleOf(m.name);
   const waits = role === "start" ? "one more to start" : "nothing to do now";
   const name = soundName(m.name);
@@ -87,7 +96,7 @@ export function heardSound(m: Extract<ToPage, { t: "noise" }>) {
     r.row.classList.add(m.near ? "animate-near" : "animate-lit");
   }
   const li = el("li", "", m.near ? "text-warn" : "");
-  const time = new Date().toLocaleTimeString([], { timeStyle: "medium" });
+  const time = new Date(Date.now() - (m.ago ?? 0)).toLocaleTimeString([], { timeStyle: "medium" });
   li.append(el("span", time, "small"), ` ${text}${loud}${sure}`);
   const trail = $("s-trail");
   if (trail.dataset.empty) trail.replaceChildren();

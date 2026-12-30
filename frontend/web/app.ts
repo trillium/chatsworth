@@ -8,6 +8,7 @@ import type {
   ToPage,
   ToServer,
 } from "../../contract/messages.ts";
+import { TONES, toneFor } from "../../contract/tones.ts";
 import { connectWords, showClicks, showNoise, showWords, words, wordsBox } from "./clicks.ts";
 import { $, el } from "./dom.ts";
 import { signal, signalOf } from "./effects.ts";
@@ -25,8 +26,10 @@ import {
   total,
 } from "./flow.ts";
 import { icon } from "./icons.ts";
+import { address, joinCalls } from "./joined.ts";
 import { forgetAll, keepView, recall, remember } from "./keep.ts";
 import { showMisses } from "./misses.ts";
+import { clearSounds } from "./sounds.ts";
 
 type Line = {
   box: HTMLElement;
@@ -39,6 +42,31 @@ type Line = {
 };
 
 const go = $<HTMLButtonElement>("go");
+const joined = joinCalls({
+  busy: () => Boolean(audio),
+  join() {
+    remember("chat"); // what this page shows from here on is that call
+    remember("in-call");
+    clearTalk();
+    showWords("");
+    clearSounds();
+    $("log").replaceChildren();
+    mateOption()?.removeAttribute("disabled");
+    go.textContent = "End call";
+    status("Joining a call that another app holds…");
+  },
+  leave() {
+    settle();
+    mateOption()?.setAttribute("disabled", "");
+    ownBrain();
+    input("listen").disabled = false;
+    input("listen").value = "open";
+    keptChoice("listen");
+    wordsBox(live, byClick());
+  },
+  receive: (m) => receive(m),
+  level: (level) => micLevel(level),
+});
 const input = (id: string) => $<HTMLSelectElement | HTMLTextAreaElement>(id);
 let live = false; // in a call
 let clicking = false; // and by clicks
@@ -61,6 +89,7 @@ const WHERE: Record<string, string> = {
   claude: "Claude, by way of Claude Code on the server.",
   local: "A local model on the server.",
   tiny: "A tiny model. Quick, but often wrong.",
+  mate: "Your first mate, through the app that holds the call.",
   strict: "Nobody. The page matches your words against its list of commands.",
   echo: "Nobody. It repeats you.",
 };
@@ -94,6 +123,7 @@ function pickBrain() {
 
 // The switch: Commands answers only what is on the list, and the other side is the brain you last used.
 let other = "claude";
+const mateOption = () => $("brain").querySelector<HTMLOptionElement>("[value=mate]");
 function showSwitch() {
   const brain = input("brain").value;
   if (brain !== "strict") other = brain;
@@ -104,6 +134,7 @@ function showSwitch() {
 }
 function pickedBrain() {
   pickBrain();
+  if (joined.on()) return answerWith();
   showSwitch();
   keepChoice("brain");
 }
@@ -114,10 +145,21 @@ const flip = (on: boolean) => {
 };
 $("to-strict").onclick = () => flip(true);
 $("to-brain").onclick = () => flip(false);
+// In a call that an app holds, a pick counts at once.
+const answerWith = () =>
+  tell({ t: "use", brain: input("brain").value, model: input("model").value });
+$("model").onchange = () => {
+  if (joined.on()) answerWith();
+};
 $("brain").onchange = pickedBrain;
-keptChoice("brain");
-pickBrain();
-showSwitch();
+/** The pick for this page's own calls. */
+function ownBrain() {
+  input("brain").value = "claude";
+  keptChoice("brain");
+  pickBrain();
+  showSwitch();
+}
+ownBrain();
 fetch("/brains.json")
   .then((r) => r.json())
   .then((list) => {
@@ -125,11 +167,13 @@ fetch("/brains.json")
     pickBrain();
     keptChoice("model");
   });
+const voiceList = () => Object.entries(VOICES).map(([v, name]) => new Option(name, v));
+for (const id of ["o-talk", "o-rule"]) $(id).replaceChildren(...voiceList());
 for (const [id, start] of [
   ["voice-talk", "F1"],
   ["voice-rule", "M1"],
 ]) {
-  $(id).replaceChildren(...Object.entries(VOICES).map(([v, name]) => new Option(name, v)));
+  $(id).replaceChildren(...voiceList());
   input(id).value = start;
   keptChoice(id);
   $(id).onchange = () => keepChoice(id);
@@ -141,16 +185,11 @@ for (const id of ["listen", "boost", "instructions"]) {
 }
 $("model").onchange = () => keepChoice("model");
 
-// Short notes, over whatever is playing. Two that fall mean "I didn't get that"; the others go with clicks.
-const TONES: Partial<Record<ClickAct | "missed", number[]>> = {
-  missed: [392, 262],
-  start: [523, 784],
-  stop: [523],
-  submit: [523, 659, 784],
-};
-function tone(kind: ClickAct | "missed" = "missed") {
-  if (!audio) return;
-  for (const [i, pitch] of (TONES[kind] ?? []).entries()) {
+// Short notes, over whatever is playing.
+function tone(kind?: ClickAct) {
+  const known = toneFor(kind);
+  if (!audio || !known) return;
+  for (const [i, pitch] of TONES[known].entries()) {
     const at = audio.currentTime + 0.02 + i * 0.14;
     const note = audio.createOscillator();
     const loud = audio.createGain();
@@ -296,6 +335,7 @@ const stayAwake = async () => {
 };
 document.addEventListener("visibilitychange", () => {
   if (document.hidden) return;
+  joined.sit(); // a phone drops it while the page is away
   if (live) {
     void stayAwake();
     void audio?.resume();
@@ -342,9 +382,9 @@ async function showNotes() {
 }
 void showNotes();
 
-function receive(m: ToPage) {
+function receive(m: ToPage & { ago?: number }) {
   const what = signalOf(m);
-  if (what) signal(what);
+  if (what && m.ago === undefined) signal(what);
   if (m.t === "chat" && carrying && !m.kept) clearTalk(); // it had ended, so this one is new
   if (m.t === "noted") void showNotes();
   if (m.t === "miss") void showMisses();
@@ -359,6 +399,7 @@ function receive(m: ToPage) {
   if (m.t === "load") loadNow(m);
   if (m.t === "brain") {
     input("brain").value = m.brain;
+    if (m.other && joined.on()) other = m.other;
     pickBrain();
     showSwitch();
     if (m.model) input("model").value = m.model;
@@ -372,17 +413,27 @@ function receive(m: ToPage) {
   if (m.t === "mind") mind(m);
   if (m.t === "ready") {
     live = true;
-    remember("chat", chat);
-    remember("in-call", Date.now());
+    if (!joined.on()) {
+      remember("chat", chat);
+      remember("in-call", Date.now());
+    }
+    if (m.listen) {
+      clicking = m.listen === "clicks";
+      input("listen").value = m.listen;
+      input("listen").disabled = true; // the app asked for it as the call began
+    }
     wordsBox(live, clicking);
-    status(clicking ? "Ready. Start when you like." : "Listening. Talk now.");
+    if (joined.on()) status("In a call that another app holds. Its sound stays there.");
+    else status(clicking ? "Ready. Start when you like." : "Listening. Talk now.");
     void stayAwake();
-    void navigator.locks?.request(CALL, () => {
-      return new Promise<void>((done) => {
-        letGo = done;
+    if (!joined.on()) {
+      void navigator.locks?.request(CALL, () => {
+        return new Promise<void>((done) => {
+          letGo = done;
+        });
       });
-    });
-    if (audio?.state !== "running") status("Tap anywhere to go on.");
+      if (audio?.state !== "running") status("Tap anywhere to go on.");
+    }
     go.disabled = false;
   }
   if (m.t === "heard") {
@@ -439,13 +490,14 @@ function receive(m: ToPage) {
     if (!live) status(m.text);
     add(el("p", m.text, NOTE[m.kind]));
   }
-  if (m.t === "ended") stop(true);
+  if (m.t === "ended" && !joined.on()) stop(true);
 }
 const NOTE: Record<string, string> = { dropped: "text-sm", error: "text-sm text-warn" };
 const byClick = () => input("listen").value === "clicks";
-const tell = (m: ToServer) => {
-  if (socket?.readyState === 1) socket.send(JSON.stringify(m));
-};
+function tell(m: ToServer) {
+  if (joined.on()) joined.send(m);
+  else if (socket?.readyState === 1) socket.send(JSON.stringify(m));
+}
 
 connectWords(tell);
 wordsBox(live, byClick());
@@ -461,9 +513,14 @@ function clearTalk() {
   void callStarted();
   $("mind").replaceChildren(el("p", "Starting…", "small"));
 }
+function micLevel(level: number) {
+  $<HTMLMeterElement>("level").value = level;
+  light("mic", level > 0.02);
+}
 
 async function start() {
   go.disabled = true;
+  joined.stand();
   chat = recall("chat", "");
   carrying = chat !== "";
   if (!carrying) {
@@ -496,9 +553,7 @@ async function start() {
     const silent = audio.createGain();
     silent.gain.value = 0;
     audio.createMediaStreamSource(stream).connect(node).connect(silent).connect(audio.destination);
-    const ws = new WebSocket(
-      `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/call`,
-    );
+    const ws = new WebSocket(address("call"));
     socket = ws;
     ws.binaryType = "arraybuffer";
     ws.onopen = () =>
@@ -520,9 +575,7 @@ async function start() {
       const samples = new Int16Array(event.data);
       let sum = 0;
       for (const s of samples) sum += (s / 32768) ** 2;
-      const level = Math.sqrt(sum / samples.length);
-      $<HTMLMeterElement>("level").value = level;
-      light("mic", level > 0.02);
+      micLevel(Math.sqrt(sum / samples.length));
       if (live && ws.readyState === 1) ws.send(event.data);
     };
     go.textContent = "Stop call";
@@ -543,22 +596,27 @@ function stop(over: boolean) {
   letGo = undefined;
   if (!audio) {
     go.disabled = false;
-    return;
+    return joined.sit();
   }
   hush();
   for (const track of stream?.getTracks() ?? []) track.stop();
   void audio.close();
   const old = socket;
   audio = stream = socket = undefined;
+  if (old) {
+    old.onclose = null;
+    old.close();
+  }
+  settle();
+  joined.sit();
+}
+// What a call leaves behind on the page, its own or one that it joined.
+function settle() {
   live = false;
   wordsBox(live, byClick());
   current = undefined;
   thinking = false;
   turns = new Map();
-  if (old) {
-    old.onclose = null;
-    old.close();
-  }
   for (const id of ["mic", "stt", "brain", "tts", "spk"]) light(id, false);
   $<HTMLMeterElement>("level").value = 0;
   void awake?.release();
@@ -571,7 +629,11 @@ function stop(over: boolean) {
 document.addEventListener("go-part", (e) => {
   if (live) tell({ t: "go", i: (e as CustomEvent<number>).detail });
 });
-go.onclick = () => (audio ? stop(true) : void start());
+go.onclick = () => {
+  if (joined.on()) tell({ t: "stop" });
+  else if (audio) stop(true);
+  else void start();
+};
 
 // ---- coming back: the page as you left it, and the call if you left one
 
@@ -605,13 +667,15 @@ let coming = false;
 async function comeBack() {
   const left = recall("in-call", 0);
   if (coming || audio || !left || document.hidden) return;
+  await joined.known; // a call that another app holds comes first
+  if (coming || audio || joined.on()) return;
   if (!carry.checked || Date.now() - left > AN_HOUR) return remember("in-call");
   coming = true;
   while (!document.hidden && !audio && !(await reachable())) {
     status("Server unreachable");
     await pause(3000);
   }
-  if (!document.hidden && !audio && !(await elsewhere())) await start();
+  if (!document.hidden && !audio && !joined.on() && !(await elsewhere())) await start();
   coming = false;
 }
 /** The line went dead, without either side ending the call. */
@@ -621,7 +685,7 @@ function lost() {
   setTimeout(comeBack, 1000);
 }
 setInterval(() => {
-  if (live) remember("in-call", Date.now());
+  if (live && !joined.on()) remember("in-call", Date.now());
 }, 10_000);
 
 const carry = $<HTMLInputElement>("carry");
@@ -671,4 +735,5 @@ keepView("scroll", () => scrollY);
 for (const ms of [0, 500]) setTimeout(() => at && scrollY < at && scrollTo(0, at), ms); // some of it loads later
 
 void navigator.serviceWorker?.register("/sw.ts", { type: "module" }).catch(() => {});
+joined.sit();
 void comeBack();

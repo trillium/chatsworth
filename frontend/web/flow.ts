@@ -175,13 +175,13 @@ function draw(r: Row) {
   );
 }
 
-export function packet(m: Packet) {
+export function packet(m: Packet & { ago?: number }) {
   const r = row(m.u);
   const p: Shown = Object.assign(r.packets[m.stage] ?? {}, { live: false, text: undefined }, m);
   r.packets[m.stage] = p;
   if (m.stage === "brain" && m.live)
     Object.assign(p, {
-      since: Date.now(),
+      since: Date.now() - (m.ago ?? 0),
       sign: undefined,
       phase: undefined,
       words: 0,
@@ -238,10 +238,10 @@ export function parts(m: Message<"parts">) {
   if (m.more) r.parts.append(el("li", "More is being written…", "small"));
 }
 
-export function total(m: Message<"total">) {
+export function total(m: Message<"total"> & { ago?: number }) {
   const r = row(m.u);
   r.total.textContent = `${seconds(m.ms)} from your last word to the first sound back.`;
-  if (m.brainMs !== undefined) remember(m);
+  if (m.brainMs !== undefined && m.ago === undefined) remember(m); // not again for each page that joins
 }
 
 export function loads(m: Message<"loads">) {
