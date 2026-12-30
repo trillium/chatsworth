@@ -7,7 +7,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Chatsworth"><meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)"><meta name="theme-color" content="#0f1420" media="(prefers-color-scheme: dark)">
-<link rel="stylesheet" href="/style.css">
+<link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/files.css">
 <body data-tab="flow">
 <header>
 <h1>Chatsworth</h1>
@@ -22,7 +22,7 @@
 <div class="gauge" id="l-mem"><span>Memory</span><b>–</b><u><i></i></u></div>
 <p class="small" id="l-tools">The server's load shows here during a call.</p>
 </section>
-<nav class="tabs"><button data-tab="flow">Flow</button><button data-tab="voice"><span class="narrow">Voice</span><span class="wide">Side by side</span></button><button data-tab="mind" class="narrow">Brain</button><button data-tab="setup">Setup</button></nav>
+<nav class="tabs"><button data-tab="flow">Flow</button><button data-tab="voice"><span class="narrow">Voice</span><span class="wide">Side by side</span></button><button data-tab="mind" class="narrow">Brain</button><button data-tab="files">Files</button><button data-tab="setup">Setup</button></nav>
 <main>
 <section id="side-flow">
 <div id="flow"><p class="small">Nothing yet. Press Start call, allow the microphone, and talk. Each thing you say becomes a row of icons, and tapping one shows what it carried.</p></div>
@@ -38,6 +38,23 @@
 <p class="small">What goes into and comes out of the brain. With Claude, that is one chat for the whole call. Claude usually keeps the words of its thinking hidden, so you may see only how much it thought.</p>
 <div id="mind"><p class="small">Nothing yet.</p></div></section>
 </div>
+<section id="side-files">
+<p id="f-say">Reading the folder on the server…</p>
+<div id="f-body" hidden>
+<ul id="f-legend"></ul>
+<p class="small"><span id="f-since"></span> <button id="f-clear" class="link">Clear</button></p>
+<h2>Just ran, newest first</h2>
+<ol id="f-trail"></ol>
+<button id="f-long" class="link" hidden></button>
+<p class="small" id="f-steady"></p>
+<h2>The folder on the server</h2>
+<p class="small">Each small square is one function. It fills in when that function runs.</p>
+<div id="f-tree"></div>
+<h2>Programs it can't see inside</h2>
+<p class="small" id="f-programs-none">None started yet.</p>
+<div id="f-programs"></div>
+</div>
+</section>
 <section id="side-setup">
 <h2>Commands you can say</h2>
 <p class="small">Said on their own, these run the same way every time. The page matches the words itself, so they never reach the brain or join its chat. Pick Deterministic as the brain, or say “commands only”, and nothing else does anything: other words just get a tone.</p>
@@ -70,6 +87,7 @@
 </section>
 </main>
 <dialog id="sheet"><div class="sheet-head"><h2 id="sheet-title"></h2><button id="sheet-close" aria-label="Close"></button></div><div id="sheet-body"></div></dialog>
+<dialog id="file-sheet"><div class="sheet-head"><h2 id="file-title"></h2><button id="file-close" aria-label="Close"></button></div><div id="file-body"></div></dialog>
 <script type="module" src="/app.js"></script>
 </body>
 </html>

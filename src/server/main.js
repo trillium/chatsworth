@@ -17,6 +17,8 @@ const PAGES = {
   "/flow.js": ["flow.js", JS],
   "/icons.js": ["icons.js", JS],
   "/mic.js": ["mic.js", JS],
+  "/files.js": ["files.js", JS],
+  "/files.css": ["files.css", "text/css; charset=utf-8"],
   "/style.css": ["style.css", "text/css; charset=utf-8"],
   "/app.webmanifest": ["app.webmanifest", "application/manifest+json"],
   "/icon-180.png": ["icon-180.png", "image/png"],

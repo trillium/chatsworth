@@ -1,5 +1,6 @@
-// The page on your device: the microphone and speaker, and the call to the server.
+// The page on your device: the microphone and speaker, the call to the server, and the Voice and Brain tabs.
 import { clearFlow, loadNow, loads, packet, parts, state, total } from "./flow.js";
+import { callStarted, filesTab, turnLost } from "./files.js";
 
 const $ = (id) => document.getElementById(id);
 let brains = {}; // each brain and its models, as the server lists them
@@ -180,6 +181,7 @@ function tab(name) {
   document.body.dataset.tab = name;
   for (const b of document.querySelectorAll(".tabs button"))
     b.setAttribute("aria-pressed", b.dataset.tab === name);
+  filesTab(name === "files");
 }
 for (const b of document.querySelectorAll(".tabs button")) b.onclick = () => tab(b.dataset.tab);
 tab("flow");
@@ -243,6 +245,7 @@ void showNotes();
 function receive(m) {
   if (m.t === "noted") void showNotes();
   flow[m.t]?.(m);
+  if (m.t === "packet" && m.stage === "failed") turnLost();
   if (m.t === "brain") {
     $("brain").value = m.brain;
     pickBrain();
@@ -321,6 +324,7 @@ async function start() {
   $("go").disabled = true;
   minds.clear();
   clearFlow();
+  void callStarted();
   $("mind").replaceChildren(el("p", "Starting…", "small"));
   status("Asking for the microphone…");
   try {
