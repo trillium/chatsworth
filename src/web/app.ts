@@ -8,7 +8,7 @@ import type {
   ToPage,
   ToServer,
 } from "../shared/messages.ts";
-import { clicksPanel, showClicks, showNoise } from "./clicks.ts";
+import { connectWords, showClicks, showNoise, showWords, wordsBox } from "./clicks.ts";
 import { $, el } from "./dom.ts";
 import { callStarted, filesTab, turnLost } from "./files.ts";
 import { clearFlow, loadNow, loads, packet, parts, state, total } from "./flow.ts";
@@ -27,6 +27,7 @@ type Line = {
 const go = $<HTMLButtonElement>("go");
 const input = (id: string) => $<HTMLSelectElement | HTMLTextAreaElement>(id);
 let live = false; // in a call
+let clicking = false; // and by clicks
 let brains: Partial<Brains> = {}; // each brain and its models, as the server lists them
 const VOICES: Record<string, string> = {
   M1: "Man 1",
@@ -345,11 +346,13 @@ function receive(m: ToPage) {
   if (m.t === "mind") mind(m);
   if (m.t === "ready") {
     live = true;
-    status(byClick() ? "Ready. Start when you like." : "Listening. Talk now.");
+    wordsBox(live, clicking);
+    status(clicking ? "Ready. Start when you like." : "Listening. Talk now.");
     void stayAwake();
     go.disabled = false;
   }
   if (m.t === "heard") {
+    if (!clicking) showWords(m.text);
     light("stt", true);
     setTimeout(() => light("stt", false), 600);
     if (thinking) add(el("p", `Heard while the last reply was still coming: “${m.text}”`, "small"));
@@ -409,6 +412,12 @@ const tell = (m: ToServer) => {
   if (socket?.readyState === 1) socket.send(JSON.stringify(m));
 };
 
+connectWords(tell);
+wordsBox(live, byClick());
+$("listen").addEventListener("change", () => {
+  if (!live) wordsBox(live, byClick());
+});
+
 async function start() {
   go.disabled = true;
   minds.clear();
@@ -423,7 +432,9 @@ async function start() {
     if (audioSession) audioSession.type = "play-and-record"; // iPhone: hear and speak at once
     audio = new AudioContext();
     const clean = !byClick(); // filters made for speech can wipe a click out
-    clicksPanel(!clean, tell);
+    clicking = !clean;
+    showWords("");
+    wordsBox(live, clicking);
     stream = await navigator.mediaDevices.getUserMedia({
       audio: {
         echoCancellation: clean,
@@ -447,7 +458,7 @@ async function start() {
       tell({
         t: "start",
         brain: input("brain").value,
-        listen: byClick() ? "clicks" : "open",
+        listen: clicking ? "clicks" : "open",
         boost: Number(input("boost").value),
         model: input("model").value,
         voices: { talk: input("voice-talk").value, rule: input("voice-rule").value },
@@ -484,7 +495,7 @@ function stop() {
   const old = socket;
   audio = stream = socket = undefined;
   live = false;
-  clicksPanel(false);
+  wordsBox(live, byClick());
   current = undefined;
   thinking = false;
   turns = new Map();

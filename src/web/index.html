@@ -17,11 +17,11 @@
 <label>Model <select id="model"></select></label>
 <label>Listen <select id="listen"><option value="open">Hands-free</option><option value="clicks">With clicks</option></select></label></div>
 <p id="status">Not in a call.</p><meter id="level" min="0" max="0.3" value="0" title="What your mic hears"></meter>
-<section id="clicks" hidden data-state="idle" aria-label="Talking with clicks">
-<p><b id="c-state">Idle</b> <span id="c-hint"></span></p>
-<textarea id="c-draft" rows="3" aria-label="Your draft" placeholder="Your words show here before anything is sent."></textarea>
-<div class="bar"><button type="button" id="c-start">Start</button><button type="button" id="c-stop">Stop</button><button type="button" id="c-submit">Submit</button><button type="button" id="c-clear">Clear</button></div>
-<p class="small" id="c-noise"></p>
+<section id="clicks" data-state="idle" aria-label="Your words">
+<p class="c-head"><span id="c-icon"></span><b id="c-state">Your words</b> <span id="c-hint"></span></p>
+<textarea id="c-draft" rows="3" aria-label="Your words" readonly placeholder="Your words show here before anything is sent."></textarea>
+<div class="bar" id="c-buttons" hidden><button type="button" id="c-start">Start</button><button type="button" id="c-stop">Stop</button><button type="button" id="c-submit">Submit</button><button type="button" id="c-clear">Clear</button></div>
+<p class="small" id="c-noise" hidden></p>
 </section>
 </header>
 <section class="load" aria-label="How busy the server is">

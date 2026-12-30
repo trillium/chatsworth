@@ -515,9 +515,6 @@ ol.path li.on {
   display: grid;
   gap: 8px;
 }
-#clicks[hidden] {
-  display: none;
-}
 #clicks p {
   margin: 0;
 }
@@ -535,9 +532,19 @@ ol.path li.on {
 #clicks button:disabled {
   opacity: 0.45;
 }
+.c-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+#c-buttons[hidden] {
+  display: none;
+}
+#c-icon {
+  display: inline-flex;
+}
 #c-state {
   font-size: 20px;
-  margin-right: 6px;
 }
 #c-hint {
   color: var(--dim);
