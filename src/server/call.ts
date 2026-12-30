@@ -777,46 +777,50 @@ export function call(browser: WebSocket, speech: LocalSpeechServer) {
     work(request) {
       if (!handled) return; // an echo of a replay
       const turn = utter ?? newUtterance();
-      const command = commandFor(request.request);
-      const over = held;
-      held = false;
-      const said = request.request;
-      const was = (became: string) => {
-        recent.push({ said, became });
-        recent = recent.slice(-6);
-      };
-      if (command) {
-        if (over) shush();
-        if (command.id !== "scratch") closeNote(true);
-        was(`command: ${command.say[0]}`);
-        return obey(command, turn);
-      }
-      if (strict) {
-        const found = noting ? undefined : noteFor(said);
-        if (found) {
-          if (over) shush();
-          takeNote(turn, found, said);
-          return was(`note: ${found.type}`);
-        }
-        if (noting) {
-          if (over) shush();
-          noting.text.push(said);
-          noting.said.push(said);
-          waitNote();
-          return was("more of the note");
-        }
-        was("not recognized");
-        return missed(turn);
-      }
-      was("sent to the brain");
-      queue.push({ request: said, turn });
-      void think();
+      route(request.request, turn);
     },
     closed(why) {
       note(`The speech server ended the call (${why}).`, "error");
       end();
     },
   };
+
+  // Words that count: a command, a note, or something for the brain.
+  function route(said: string, turn: Turn) {
+    const command = commandFor(said);
+    const over = held;
+    held = false;
+    const was = (became: string) => {
+      recent.push({ said, became });
+      recent = recent.slice(-6);
+    };
+    if (command) {
+      if (over) shush();
+      if (command.id !== "scratch") closeNote(true);
+      was(`command: ${command.say[0]}`);
+      return obey(command, turn);
+    }
+    if (strict) {
+      const found = noting ? undefined : noteFor(said);
+      if (found) {
+        if (over) shush();
+        takeNote(turn, found, said);
+        return was(`note: ${found.type}`);
+      }
+      if (noting) {
+        if (over) shush();
+        noting.text.push(said);
+        noting.said.push(said);
+        waitNote();
+        return was("more of the note");
+      }
+      was("not recognized");
+      return missed(turn);
+    }
+    was("sent to the brain");
+    queue.push({ request: said, turn });
+    void think();
+  }
 
   function end() {
     closeNote(true);
