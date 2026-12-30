@@ -1,30 +1,56 @@
 // The "thinking" step. None of the brains can read files or do anything: words go in, words come out.
-import { spawn } from "node:child_process";
+import { type ChildProcess, spawn } from "node:child_process";
 import { mkdirSync } from "node:fs";
 import { createInterface } from "node:readline";
 import { Readable } from "node:stream";
+import type { ReadableStream } from "node:stream/web";
+import type { BrainId, Brains, ChatMessage, Phase, Tokens } from "../shared/messages.ts";
 import { config } from "./config.ts";
 
 // Claude Code runs in this folder, which stays empty.
 mkdirSync(config.workspace, { recursive: true });
 
-export const BRAINS = {
+export const BRAINS: Brains = {
   claude: { name: "Claude", models: config.claude.models },
   local: { name: "Local model", models: config.ollama.models },
   tiny: { name: "Tiny model", models: config.tiny.models, marks: false }, // too small to use the marks between parts
   echo: { name: "Echo (no model)", models: [] },
 };
 
+/** Tells the page each thing that goes into or comes out of the brain. */
+export type Watch = (seen: { title: string; text?: string; raw?: string; tokens?: Tokens }) => void;
+/** Says what the brain is really doing; an empty one is only a sign of life. */
+export type State = (now: { phase?: Phase; detail?: string }) => void;
+type Delta = (piece: string) => void;
+
+export type Brain = {
+  label: string;
+  /** What was said so far in this chat. */
+  context: ChatMessage[];
+  /** Whether the brain remembers the chat itself, so only the newest words are sent. */
+  keepsChat?: boolean;
+  reply(text: string, delta?: Delta): Promise<string>;
+  close(): void;
+};
+
+/** The model has other work, and never started on this. */
+export class BusyError extends Error {}
+
 // Text for the page's brain side. Signatures are long sealed blobs, so they are left out.
-const show = (d) =>
+const show = (d: unknown) =>
   JSON.stringify(d, (k, v) => (k === "signature" && v ? "(sealed, left out)" : v), 2).slice(
     0,
     8000,
   );
 
-// state({ phase, detail? }) says what it is really doing: line, loading, reading, asked, thinking or writing.
-// watch({ title, text?, raw? }) tells the page each thing that goes into or comes out of the brain.
-export function makeBrain({ brain, model, instructions, watch = () => {}, state = () => {} }) {
+export function makeBrain(wanted: {
+  brain: BrainId;
+  model?: string;
+  instructions: string;
+  watch?: Watch;
+  state?: State;
+}): Brain {
+  const { brain, model, instructions, watch = () => {}, state = () => {} } = wanted;
   if (brain === "echo")
     return {
       label: "Echo",
@@ -49,9 +75,42 @@ export function makeBrain({ brain, model, instructions, watch = () => {}, state 
     : claude(model, instructions, watch, state);
 }
 
+const pick = (models: string[], wanted?: string) =>
+  wanted && models.includes(wanted) ? wanted : (models[0] ?? "");
+
 // One Claude Code process per call: it keeps the conversation. No tools, no connectors, nothing saved.
-function claude(model, instructions, watch, state) {
-  const m = BRAINS.claude.models.includes(model) ? model : BRAINS.claude.models[0];
+/** The parts read here of what Claude Code prints, one JSON object per line. */
+type ClaudeLine = {
+  type?: string;
+  subtype?: string;
+  status?: string;
+  model?: string;
+  claude_code_version?: string;
+  tools?: unknown[];
+  mcp_servers?: unknown[];
+  event?: {
+    type?: string;
+    content_block?: { type?: string };
+    delta?: { type?: string; text?: string; thinking?: string };
+  };
+  is_error?: boolean;
+  result?: string;
+  usage?: {
+    input_tokens?: number;
+    cache_creation_input_tokens?: number;
+    cache_read_input_tokens?: number;
+    output_tokens?: number;
+    output_tokens_details?: { thinking_tokens?: number };
+  };
+};
+
+function claude(
+  model: string | undefined,
+  instructions: string,
+  watch: Watch,
+  state: State,
+): Brain {
+  const m = pick(BRAINS.claude.models, model);
   const args = [
     "-p",
     "--safe-mode",
@@ -76,18 +135,25 @@ function claude(model, instructions, watch, state) {
     cwd: config.workspace,
     stdio: ["pipe", "pipe", "pipe"],
   });
-  let closing = false,
-    thought = "";
+  let closing = false;
+  let thought = "";
   watch({
     title: "Started Claude Code on the server",
     text: `One program for this whole call (process ${child.pid}), in the empty folder ${config.workspace}.`,
     raw: `claude ${args.map((a) => (/^[\w./-]+$/.test(a) ? a : JSON.stringify(a))).join(" ")}`,
   });
-  let waiting,
-    known = false;
+  let known = false;
+  let waiting:
+    | {
+        text: string;
+        delta: Delta;
+        resolve(reply: string): void;
+        reject(error: Error): void;
+      }
+    | undefined;
   let problem = "";
-  const history = []; // what Claude Code is keeping, mirrored so the page can show it
-  const fail = (why) => {
+  const history: ChatMessage[] = []; // what Claude Code is keeping, mirrored so the page can show it
+  const fail = (why: string) => {
     waiting?.reject(new Error(why));
     waiting = undefined;
   };
@@ -107,7 +173,7 @@ function claude(model, instructions, watch, state) {
   child.stdin.on("error", () => {});
   child.stderr.on("data", (d) => console.error(`claude: ${String(d).slice(0, 300)}`));
   createInterface({ input: child.stdout }).on("line", (line) => {
-    let d;
+    let d: ClaudeLine;
     try {
       d = JSON.parse(line);
     } catch {
@@ -115,7 +181,7 @@ function claude(model, instructions, watch, state) {
     }
     const event = d.type === "stream_event" ? d.event : undefined;
     const starts = event?.type === "content_block_start" ? event.content_block?.type : undefined;
-    if (event?.delta?.type === "text_delta") waiting?.delta(event.delta.text);
+    if (event?.delta?.type === "text_delta") waiting?.delta(event.delta.text ?? "");
     if (event?.delta?.type === "thinking_delta") thought += event.delta.thinking ?? "";
     if (d.subtype === "init" && !known) {
       known = true;
@@ -143,8 +209,8 @@ function claude(model, instructions, watch, state) {
       watch({ title: "Writing the reply" });
     }
     if (d.type === "result") {
-      const u = d.usage ?? {},
-        hidden = u.output_tokens_details?.thinking_tokens;
+      const u = d.usage ?? {};
+      const hidden = u.output_tokens_details?.thinking_tokens;
       const read =
         (u.input_tokens ?? 0) +
         (u.cache_creation_input_tokens ?? 0) +
@@ -191,15 +257,39 @@ function claude(model, instructions, watch, state) {
   };
 }
 
+// How long to wait in line, once loaded, and in all.
+const LINE_MS = 20000;
+const READ_MS = 30000;
+const FIRST_MS = 60000;
+
+type LoadedModel = { name: string; context_length?: number };
+/** The parts read here of what Ollama streams, one JSON object per line. */
+type OllamaLine = {
+  error?: string;
+  message?: { content?: string };
+  done?: boolean;
+  prompt_eval_count?: number;
+  eval_count?: number;
+  eval_duration?: number;
+  load_duration?: number;
+};
+type LocalOptions = {
+  url?: string;
+  models?: string[];
+  where?: string;
+  /** Runs before each request, to bring the server within reach. */
+  before?: () => Promise<void>;
+  /** Whether the server keeps several models loaded at once. */
+  many?: boolean;
+  options?: Record<string, number>;
+};
+
 // A model in Ollama on the server. We send the whole conversation every turn.
-const LINE_MS = 20000,
-  READ_MS = 30000,
-  FIRST_MS = 60000; // how long to wait in line, once loaded, and in all
 function local(
-  model,
-  instructions,
-  watch,
-  state,
+  model: string | undefined,
+  instructions: string,
+  watch: Watch,
+  state: State,
   {
     url = config.ollama.url,
     models = BRAINS.local.models,
@@ -207,15 +297,17 @@ function local(
     before,
     many,
     options = {},
-  } = {},
-) {
-  const m = models.includes(model) ? model : models[0];
-  const history = [];
+  }: LocalOptions = {},
+): Brain {
+  const m = pick(models, model);
+  const history: ChatMessage[] = [];
   const stop = new AbortController();
-  const loaded = async () =>
-    (await (await fetch(`${url}/api/ps`, { signal: stop.signal })).json()).models ?? [];
+  const loaded = async (): Promise<LoadedModel[]> => {
+    const response = await fetch(`${url}/api/ps`, { signal: stop.signal });
+    return ((await response.json()) as { models?: LoadedModel[] }).models ?? [];
+  };
   // Asking a loaded model for another context size makes Ollama reload it, after every other job on it ends.
-  const chat = async (body, signal = stop.signal) => {
+  const chat = async (body: { stream: boolean; messages: ChatMessage[] }, signal = stop.signal) => {
     const size = (await loaded()).find((x) => x.name === m)?.context_length ?? 8192;
     return fetch(`${url}/api/chat`, {
       method: "POST",
@@ -230,27 +322,27 @@ function local(
     });
   };
   // Load it early, but only into an empty seat: a request that waits holds up everyone else's.
-  Promise.resolve(before?.())
-    .then(loaded)
-    .then(
-      (all) =>
-        (all.length && !many) || chat({ stream: false, messages: [] }).then((r) => r.arrayBuffer()),
-    )
-    .catch(() => {});
+  const loadEarly = async () => {
+    await before?.();
+    if ((await loaded()).length && !many) return;
+    await (await chat({ stream: false, messages: [] })).arrayBuffer();
+  };
+  loadEarly().catch(() => {});
   // Until the first word, ask Ollama once a second what it has loaded, and give up rather than wait forever.
-  function watchLine(give) {
+  function watchLine(give: (why: string) => void) {
     const from = Date.now();
-    let lineFrom, readFrom;
+    let lineFrom: number | undefined;
+    let readFrom: number | undefined;
     const look = async () => {
-      let all;
+      let all: LoadedModel[];
       try {
         all = await loaded();
       } catch {
         return;
       }
       if (!timer) return;
-      const other = all.find((x) => x.name !== m),
-        mine = all.some((x) => x.name === m);
+      const other = all.find((x) => x.name !== m);
+      const mine = all.some((x) => x.name === m);
       if (mine) {
         lineFrom = undefined;
         readFrom ??= Date.now();
@@ -270,7 +362,7 @@ function local(
         state({ phase: "loading", detail: "The model is being loaded into memory." });
       }
       if (lineFrom && Date.now() - lineFrom > LINE_MS)
-        give(`The server is busy with ${other.name}, so ${m} never started.`);
+        give(`The server is busy with ${other?.name}, so ${m} never started.`);
       else if (readFrom && Date.now() - readFrom > READ_MS)
         give(
           `${m} is loaded, but gave no words in ${READ_MS / 1000} seconds. Other jobs are probably using it.`,
@@ -278,7 +370,7 @@ function local(
       else if (Date.now() - from > FIRST_MS)
         give(`${m} gave no words in ${FIRST_MS / 1000} seconds.`);
     };
-    let timer = setInterval(look, 1000);
+    let timer: NodeJS.Timeout | undefined = setInterval(look, 1000);
     void look();
     return () => {
       clearInterval(timer);
@@ -289,7 +381,7 @@ function local(
     label: `${m} in Ollama on ${where}`,
     context: history,
     async reply(text, delta = () => {}) {
-      const messages = [
+      const messages: ChatMessage[] = [
         { role: "system", content: instructions },
         ...history,
         { role: "user", content: text },
@@ -300,10 +392,10 @@ function local(
         raw: show(messages),
       });
       const mine = new AbortController();
-      let busy,
-        reply = "";
+      let busy: BusyError | undefined;
+      let reply = "";
       const settled = watchLine((why) => {
-        busy = Object.assign(new Error(why), { busy: true });
+        busy = new BusyError(why);
         mine.abort();
       });
       try {
@@ -312,9 +404,11 @@ function local(
           { stream: true, messages },
           AbortSignal.any([stop.signal, mine.signal]),
         );
-        if (!response.ok) throw new Error(`Ollama answered HTTP ${response.status}`);
-        for await (const line of createInterface({ input: Readable.fromWeb(response.body) })) {
-          const d = JSON.parse(line);
+        if (!response.ok || !response.body)
+          throw new Error(`Ollama answered HTTP ${response.status}`);
+        const input = Readable.fromWeb(response.body as unknown as ReadableStream);
+        for await (const line of createInterface({ input })) {
+          const d: OllamaLine = JSON.parse(line);
           if (d.error) throw new Error(d.error);
           const piece = d.message?.content ?? "";
           if (piece) {
@@ -333,7 +427,7 @@ function local(
               tokens: {
                 read: d.prompt_eval_count ?? 0,
                 wrote: d.eval_count ?? 0,
-                perSecond: d.eval_duration ? d.eval_count / (d.eval_duration / 1e9) : 0,
+                perSecond: d.eval_duration ? (d.eval_count ?? 0) / (d.eval_duration / 1e9) : 0,
                 loadMs: (d.load_duration ?? 0) / 1e6,
               },
             });
@@ -353,7 +447,7 @@ function local(
 }
 
 // The tiny model can live on a second computer whose Ollama listens only there: an SSH tunnel brings it here, one for the whole page.
-let pipe;
+let pipe: ChildProcess | undefined;
 const tinyUp = () =>
   fetch(`${config.tiny.url}/api/version`, { signal: AbortSignal.timeout(2000) }).then(
     (r) => r.ok,
