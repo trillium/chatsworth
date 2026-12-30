@@ -36,6 +36,7 @@ on. Anyone who can open the page can talk to your models, so keep it on a networ
 
 - **Commands** match word for word and never reach a model. The Setup tab lists them.
 - **Replies come in parts.** Say "go next", "go previous" or "play all", or tap a part.
+- **The switch** beside Start call goes between commands only and the brain, also during a call.
 - **Notes:** in Deterministic, start with "suggestion", "expectation" or "unhappy". Each is one JSON line in
   `data/notes.jsonl`.
 
@@ -52,7 +53,32 @@ settings. It gets the microphone's sound on standard input, as 16 kHz 16-bit mon
 ```
 
 `t` is the second of sound it was heard at. Use `near` in place of `sound` for one that was almost clear enough. `power`
-and `prob` are only shown. `clicks.sounds` says which names start, stop and go back.
+and `prob` are only shown. `clicks.sounds` says which names start, stop and go back. The Sounds tab
+shows what each one does, and lights up as it is heard.
+
+## Programs of your own
+
+A command can run a program on your computer. None are built in: list yours under `tools` in the settings, each with the
+words to say and the command to run. Nothing goes to a model.
+
+```json
+{
+  "say": ["lamp on"],
+  "does": "Turns the lamp on.",
+  "command": ["/path/to/lamp", "on"],
+  "done": "The lamp is on."
+}
+```
+
+Without `done`, the page reads out what the program printed. With `"reads": "list"` it expects a JSON array of
+`{ "title", "description" }` and reads it an item at a time. "Go next" goes on, "tell me more" reads the text of the item
+you are at, and "back to the list" returns.
+
+## What it did not understand
+
+With `"keepMisses": true` the page saves words that matched no command, words that were close to one, and sounds that were
+almost clear enough. Each is one JSON line in `data/misses/misses.jsonl`, with a clip of its sound, the closest command and
+what you did next. The Sounds tab lists them. It is off until you turn it on.
 
 ## The code map
 
