@@ -77,6 +77,24 @@ you are at, and "back to the list" returns.
 The page's own commands can learn words too. Under `alsoSay`, name a command by its id in `src/server/commands.ts` and list
 what else you want to say for it, like `{ "quiet": ["hush"] }`.
 
+## Your Talon commands
+
+If you use [Talon](https://talonvoice.com), the page can take the commands you already have there. Name what starts
+Talon's REPL and which folders of `~/.talon/user` to read, under `talon` in the settings:
+
+```json
+"talon": { "command": ["ssh", "second-computer", "~/.talon/bin/repl"], "folders": ["home"] }
+```
+
+With Talon on the same computer, the command is the full path of `~/.talon/bin/repl`. The page asks the running Talon
+which phrases it has loaded, and has Talon run the action, so nothing is written twice and an edit carries over. It asks
+again at each call, and as you talk. Nothing goes to a model.
+
+- Only rules of words, `[maybe]`, `(this | that)` and `<number_small>` are taken, with a script that is one call:
+  `user.action()`, with no argument, a whole number or that number.
+- The page's own commands come first.
+- Talon must be running. It does not say whether an action worked, so the page says only "Talon ran it."
+
 ## What it did not understand
 
 With `"keepMisses": true` the page saves words that matched no command, words that were close to one, and sounds that were
