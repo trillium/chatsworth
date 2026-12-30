@@ -236,6 +236,7 @@ async function start() {
   try {
     if (!navigator.mediaDevices)
       throw new Error("this browser gives no microphone to this address");
+    if (navigator.audioSession) navigator.audioSession.type = "play-and-record"; // iPhone: hear and speak at once
     audio = new AudioContext();
     stream = await navigator.mediaDevices.getUserMedia({
       audio: {
