@@ -2,10 +2,10 @@
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import WebSocket from "ws";
-import { config } from "../src/server/config.ts";
-import { wav } from "../src/server/wav.ts";
-import { localSpeechServer } from "../src/speech/server.ts";
-import { downsampler } from "../src/speech/words.ts";
+import { config } from "../backend/bun/config.ts";
+import { localSpeechServer } from "../backend/bun/speech/server.ts";
+import { downsampler } from "../backend/bun/speech/words.ts";
+import { wav } from "../backend/bun/wav.ts";
 
 const RATE = 16000;
 const FOLDER = fileURLToPath(new URL("./audio/", import.meta.url));

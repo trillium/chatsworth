@@ -1,0 +1,112 @@
+// Spoken commands. Matched word for word here, before any model sees them, so the same words always do the same thing.
+import type { Command } from "../../contract/messages.ts";
+import { config } from "./config.ts";
+
+const OURS: Command[] = [
+  {
+    id: "next",
+    say: ["go next", "next", "next one", "next part", "go forward"],
+    does: "Plays the next part of the reply. No model, no new turn.",
+  },
+  {
+    id: "previous",
+    say: ["go previous", "previous", "previous one", "previous part", "go back"],
+    does: "Plays the part before. No model, no new turn.",
+  },
+  {
+    id: "all",
+    say: ["play all", "play off", "play everything", "play the rest", "keep going"],
+    does: "Plays every part that is left, without stopping.",
+  },
+  {
+    id: "repeat",
+    say: ["repeat last", "repeat that", "repeat the last", "say that again"],
+    does: "Plays the same part again, from memory. No model and no new speech.",
+  },
+  {
+    id: "quiet",
+    say: ["stop", "stop talking", "be quiet", "quiet"],
+    does: "Silences the voice, and drops a reply that is still coming.",
+  },
+  {
+    id: "fresh",
+    say: ["start over", "new chat", "clear chat"],
+    does: "Closes the brain's chat and starts an empty one.",
+  },
+  {
+    id: "local",
+    say: ["switch to local", "use local", "use the local model"],
+    does: "Puts a local model in the brain's place, with an empty chat.",
+  },
+  {
+    id: "tiny",
+    say: ["switch to tiny", "use tiny", "use the tiny model"],
+    does: "Puts the tiny model in the brain's place, with an empty chat.",
+  },
+  {
+    id: "claude",
+    say: ["switch to claude", "use claude"],
+    does: "Lets Claude answer. From Deterministic, it picks up the chat you left, if there is one.",
+  },
+  {
+    id: "strict",
+    say: [
+      "switch to deterministic",
+      "go deterministic",
+      "deterministic",
+      "deterministic mode",
+      "commands only",
+    ],
+    does: "Only these commands do anything. Other words get a tone, and no model hears them. The chat is kept for later.",
+  },
+  {
+    id: "scratch",
+    say: ["scratch that", "delete that note", "take that back"],
+    does: "Takes back the last note you left in this call.",
+  },
+  { id: "help", say: ["what can i say", "list commands"], does: "Reads out the main commands." },
+  {
+    id: "timing",
+    say: ["how fast was that", "how long did that take"],
+    does: "Says how long the last reply took. The numbers come from the page, not a model.",
+  },
+  { id: "end", say: ["end call", "end the call", "hang up"], does: "Ends the call." },
+];
+// For a list that one of your programs gave.
+const LISTS: Command[] = [
+  {
+    id: "more",
+    say: ["tell me more", "more about that", "open it", "read it"],
+    does: "Reads the text of the item you are at. It works while a list is being read.",
+    needs: "list",
+  },
+  {
+    id: "back",
+    say: ["back to the list", "go back to the list"],
+    does: "Goes back to the list, where you left it.",
+    needs: "list",
+  },
+];
+const YOURS = config.tools.map(({ say, does }, i): Command => ({ id: `tool ${i}`, say, does }));
+const withYours = (command: Command): Command => ({
+  ...command,
+  say: [...command.say, ...(config.alsoSay[command.id] ?? [])],
+});
+const hasList = config.tools.some((tool) => tool.reads === "list");
+export const COMMANDS: Command[] = [
+  ...[...OURS, ...(hasList ? LISTS : [])].map(withYours),
+  ...YOURS,
+];
+/** Words as commands are compared: lower case, no marks, no "please". */
+export const plain = (text: string) =>
+  text
+    .toLowerCase()
+    .replace(/[^a-z0-9 ]+/g, " ")
+    .replace(/\b(please)\b/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+// The page's own commands go last, so that none of yours takes their place.
+const table = new Map(
+  COMMANDS.toReversed().flatMap((c) => c.say.map((s) => [plain(s), c] as const)),
+);
+export const commandFor = (text: string) => table.get(plain(text));

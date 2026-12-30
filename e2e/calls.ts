@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import WebSocket from "ws";
-import type { Answerer, Packet, Stage, ToPage, ToServer } from "../src/shared/messages.ts";
+import type { Answerer, Packet, Stage, ToPage, ToServer } from "../contract/messages.ts";
 import { makeAudio, wavOf } from "./audio.ts";
 import { type Server, startServer } from "./server.ts";
 

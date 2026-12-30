@@ -1,0 +1,674 @@
+// The page on your device: the microphone and speaker, the call to the server, and the Voice and Brain tabs.
+import type {
+  BrainId,
+  Brains,
+  ClickAct,
+  Command,
+  NoteList,
+  ToPage,
+  ToServer,
+} from "../../contract/messages.ts";
+import { connectWords, showClicks, showNoise, showWords, words, wordsBox } from "./clicks.ts";
+import { $, el } from "./dom.ts";
+import { signal, signalOf } from "./effects.ts";
+import { callStarted, filesTab, turnLost } from "./files.ts";
+import {
+  clearFlow,
+  type KeptRow,
+  keptFlow,
+  loadNow,
+  loads,
+  packet,
+  parts,
+  restoreFlow,
+  state,
+  total,
+} from "./flow.ts";
+import { icon } from "./icons.ts";
+import { forgetAll, keepView, recall, remember } from "./keep.ts";
+import { showMisses } from "./misses.ts";
+
+type Line = {
+  box: HTMLElement;
+  heard: HTMLElement;
+  sent: HTMLElement;
+  reply: HTMLElement;
+  text: HTMLElement;
+  said: HTMLElement;
+  time: HTMLElement;
+};
+
+const go = $<HTMLButtonElement>("go");
+const input = (id: string) => $<HTMLSelectElement | HTMLTextAreaElement>(id);
+let live = false; // in a call
+let clicking = false; // and by clicks
+let chat = ""; // the name of the chat in this call
+let carrying = false; // it began before this page was last opened
+let brains: Partial<Brains> = {}; // each brain and its models, as the server lists them
+const VOICES: Record<string, string> = {
+  M1: "Man 1",
+  M2: "Man 2",
+  M3: "Man 3",
+  M4: "Man 4",
+  M5: "Man 5",
+  F1: "Woman 1",
+  F2: "Woman 2",
+  F3: "Woman 3",
+  F4: "Woman 4",
+  F5: "Woman 5",
+};
+const WHERE: Record<string, string> = {
+  claude: "Claude, by way of Claude Code on the server.",
+  local: "A local model on the server.",
+  tiny: "A tiny model. Quick, but often wrong.",
+  strict: "Nobody. The page matches your words against its list of commands.",
+  echo: "Nobody. It repeats you.",
+};
+
+// Choices kept in this browser, where it allows that.
+function keepChoice(id: string) {
+  try {
+    localStorage.setItem(id, input(id).value);
+  } catch {
+    /* private window */
+  }
+}
+function keptChoice(id: string) {
+  const start = input(id).value;
+  try {
+    input(id).value = localStorage.getItem(id) ?? start;
+  } catch {
+    /* private window */
+  }
+  if (!input(id).value) input(id).value = start;
+}
+
+function pickBrain() {
+  const brain = input("brain").value;
+  const models = brains[brain as BrainId]?.models ?? [];
+  $("model").replaceChildren(...models.map((m) => new Option(m, m)));
+  const label = $("model").closest("label");
+  if (label) label.hidden = !models.length;
+  $("where").textContent = WHERE[brain];
+}
+
+// The switch: Commands answers only what is on the list, and the other side is the brain you last used.
+let other = "claude";
+function showSwitch() {
+  const brain = input("brain").value;
+  if (brain !== "strict") other = brain;
+  const name = $("brain").querySelector(`[value=${other}]`)?.textContent;
+  $("to-brain").textContent = name ?? other;
+  $("to-strict").setAttribute("aria-pressed", String(brain === "strict"));
+  $("to-brain").setAttribute("aria-pressed", String(brain !== "strict"));
+}
+function pickedBrain() {
+  pickBrain();
+  showSwitch();
+  keepChoice("brain");
+}
+const flip = (on: boolean) => {
+  if (live) return tell({ t: "strict", on, brain: other });
+  input("brain").value = on ? "strict" : other;
+  pickedBrain();
+};
+$("to-strict").onclick = () => flip(true);
+$("to-brain").onclick = () => flip(false);
+$("brain").onchange = pickedBrain;
+keptChoice("brain");
+pickBrain();
+showSwitch();
+fetch("/brains.json")
+  .then((r) => r.json())
+  .then((list) => {
+    brains = list;
+    pickBrain();
+    keptChoice("model");
+  });
+for (const [id, start] of [
+  ["voice-talk", "F1"],
+  ["voice-rule", "M1"],
+]) {
+  $(id).replaceChildren(...Object.entries(VOICES).map(([v, name]) => new Option(name, v)));
+  input(id).value = start;
+  keptChoice(id);
+  $(id).onchange = () => keepChoice(id);
+}
+
+for (const id of ["listen", "boost", "instructions"]) {
+  keptChoice(id);
+  $(id).onchange = () => keepChoice(id);
+}
+$("model").onchange = () => keepChoice("model");
+
+// Short notes, over whatever is playing. Two that fall mean "I didn't get that"; the others go with clicks.
+const TONES: Partial<Record<ClickAct | "missed", number[]>> = {
+  missed: [392, 262],
+  start: [523, 784],
+  stop: [523],
+  submit: [523, 659, 784],
+};
+function tone(kind: ClickAct | "missed" = "missed") {
+  if (!audio) return;
+  for (const [i, pitch] of (TONES[kind] ?? []).entries()) {
+    const at = audio.currentTime + 0.02 + i * 0.14;
+    const note = audio.createOscillator();
+    const loud = audio.createGain();
+    note.type = "triangle";
+    note.frequency.value = pitch;
+    loud.gain.setValueAtTime(0, at);
+    loud.gain.linearRampToValueAtTime(0.25, at + 0.015);
+    loud.gain.linearRampToValueAtTime(0, at + 0.13);
+    note.connect(loud).connect(audio.destination);
+    note.start(at);
+    note.stop(at + 0.14);
+  }
+}
+
+const light = (id: string, on: boolean) => $(`p-${id}`).classList.toggle("on", on);
+const status = (text: string) => {
+  $("status").textContent = text;
+};
+
+let socket: WebSocket | undefined;
+let audio: AudioContext | undefined;
+let letGo: (() => void) | undefined; // of the lock that says this tab is in a call
+let stream: MediaStream | undefined;
+let nextTime = 0;
+const playing = new Set<AudioBufferSourceNode>();
+let turns = new Map<number, Line>();
+let current: Line | undefined; // the turn being read out
+let empty = true;
+let thinking = false;
+
+function add(node: HTMLElement) {
+  if (empty) {
+    $("log").replaceChildren();
+    empty = false;
+  }
+  $("log").prepend(node);
+  return node;
+}
+
+function turn(n: number) {
+  const known = turns.get(n);
+  if (known) return known;
+  const box = add(el("div", "", "box"));
+  box.append(el("b", `Turn ${n}`));
+  const t: Line = {
+    box,
+    heard: el("p"),
+    sent: el("details"),
+    reply: el("p"),
+    text: el("span"),
+    said: el("p", "", "small"),
+    time: el("p", "", "small"),
+  };
+  box.append(t.heard, t.sent, t.reply, t.said, t.time);
+  turns.set(n, t);
+  return t;
+}
+
+function play(data: ArrayBuffer) {
+  if (!audio) return;
+  const samples = new Int16Array(data);
+  const buffer = audio.createBuffer(1, samples.length, 24000);
+  const channel = buffer.getChannelData(0);
+  for (let i = 0; i < samples.length; i++) channel[i] = samples[i] / 32768;
+  const source = audio.createBufferSource();
+  source.buffer = buffer;
+  source.connect(audio.destination);
+  nextTime = Math.max(audio.currentTime + 0.05, nextTime);
+  source.start(nextTime);
+  nextTime += buffer.duration;
+  playing.add(source);
+  light("tts", true);
+  light("spk", true);
+  source.onended = () => {
+    playing.delete(source);
+    if (!playing.size) {
+      light("tts", false);
+      light("spk", false);
+    }
+  };
+}
+
+function hush() {
+  for (const source of playing) source.stop();
+  playing.clear();
+  nextTime = 0;
+  light("tts", false);
+  light("spk", false);
+}
+
+// The brain side: one box per turn, each step in the order it happened.
+const minds = new Map<number, { box: HTMLElement; from: number }>();
+function mind(m: Extract<ToPage, { t: "mind" }>) {
+  let known = minds.get(m.n);
+  if (!known) {
+    if (!minds.size && !carrying) $("mind").replaceChildren();
+    const box = el("div", "", "box");
+    box.append(el("b", m.n ? `Turn ${m.n}` : "Before you speak"));
+    $("mind").prepend(box);
+    known = { box, from: m.at };
+    minds.set(m.n, known);
+  }
+  const { box, from } = known;
+  const step = el("div", "", "mt-2 border-t border-line pt-1.5");
+  step.append(el("span", `${((m.at - from) / 1000).toFixed(1)} s `, "small"), el("span", m.title));
+  if (m.text) step.append(el("p", m.text, "my-1 whitespace-pre-wrap wrap-anywhere"));
+  if (m.raw) {
+    const more = el("details");
+    more.append(el("summary", "Exactly as sent or received"), el("pre", m.raw));
+    step.append(more);
+  }
+  box.append(step);
+}
+const tabs = document.querySelectorAll<HTMLButtonElement>(".tabs button");
+function tab(name = "flow") {
+  document.body.dataset.tab = name;
+  for (const b of tabs) b.setAttribute("aria-pressed", String(b.dataset.tab === name));
+  filesTab(name === "files");
+  if (name === "sounds") void showMisses();
+  remember("tab", name);
+}
+const PICTURES: Record<string, string> = {
+  flow: "flow",
+  sounds: "bird",
+  voice: "sound",
+  mind: "brain",
+  files: "files",
+  setup: "setup",
+};
+for (const b of tabs) {
+  b.prepend(icon(PICTURES[b.dataset.tab ?? "flow"]));
+  b.onclick = () => tab(b.dataset.tab);
+}
+tab(recall("tab", "flow"));
+
+let awake: WakeLockSentinel | undefined; // keeps the phone's screen on during a call
+const stayAwake = async () => {
+  try {
+    awake = await navigator.wakeLock?.request("screen");
+  } catch {
+    /* not allowed now */
+  }
+};
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden) return;
+  if (live) {
+    void stayAwake();
+    void audio?.resume();
+  } else void comeBack();
+});
+fetch("/commands.json")
+  .then((r) => r.json())
+  .then((list: Command[]) =>
+    $("commands").replaceChildren(
+      ...list.flatMap((c) => [el("dt", c.say.map((s) => `“${s}”`).join(", ")), el("dd", c.does)]),
+    ),
+  );
+
+// Notes you left by voice, newest first.
+async function showNotes() {
+  const { kinds, notes }: NoteList = await (await fetch("/notes.json")).json();
+  $("note-kinds").replaceChildren(
+    ...kinds.flatMap((k) => [
+      el(
+        "dt",
+        k.say
+          .slice(0, 4)
+          .map((s) => `“${s}…”`)
+          .join(", "),
+      ),
+      el("dd", k.does),
+    ]),
+  );
+  $("notes").replaceChildren(
+    ...(notes.length
+      ? notes.toReversed().map((n) => {
+          const box = el("details", "", "box");
+          box.append(
+            el(
+              "summary",
+              `${n.type}: ${n.text}${n.status === "taken back" ? " (taken back)" : ""}`,
+            ),
+            el("pre", JSON.stringify(n, null, 2)),
+          );
+          return box;
+        })
+      : [el("p", "None yet.", "small")]),
+  );
+}
+void showNotes();
+
+function receive(m: ToPage) {
+  const what = signalOf(m);
+  if (what) signal(what);
+  if (m.t === "chat" && carrying && !m.kept) clearTalk(); // it had ended, so this one is new
+  if (m.t === "noted") void showNotes();
+  if (m.t === "miss") void showMisses();
+  if (m.t === "packet") {
+    packet(m);
+    if (m.stage === "failed") turnLost();
+  }
+  if (m.t === "parts") parts(m);
+  if (m.t === "state") state(m);
+  if (m.t === "total") total(m);
+  if (m.t === "loads") loads(m);
+  if (m.t === "load") loadNow(m);
+  if (m.t === "brain") {
+    input("brain").value = m.brain;
+    pickBrain();
+    showSwitch();
+    if (m.model) input("model").value = m.model;
+  }
+  if (m.t === "clicks") showClicks(m);
+  if (m.t === "noise") showNoise(m);
+  if (m.t === "tone") {
+    tone(m.kind);
+    if (!m.kind) add(el("p", "No command matched, so nothing was done.", "text-sm"));
+  }
+  if (m.t === "mind") mind(m);
+  if (m.t === "ready") {
+    live = true;
+    remember("chat", chat);
+    remember("in-call", Date.now());
+    wordsBox(live, clicking);
+    status(clicking ? "Ready. Start when you like." : "Listening. Talk now.");
+    void stayAwake();
+    void navigator.locks?.request(CALL, () => {
+      return new Promise<void>((done) => {
+        letGo = done;
+      });
+    });
+    if (audio?.state !== "running") status("Tap anywhere to go on.");
+    go.disabled = false;
+  }
+  if (m.t === "heard") {
+    if (!clicking) showWords(m.text);
+    light("stt", true);
+    setTimeout(() => light("stt", false), 600);
+    if (thinking) add(el("p", `Heard while the last reply was still coming: “${m.text}”`, "small"));
+  }
+  if (m.t === "sent") {
+    const t = turn(m.n);
+    t.heard.append(el("b", "You: "), m.latest);
+    const held = m.keepsChat ? "Already in its chat, not sent again" : "Sent again";
+    const exact = [
+      `Sent now:\n${m.latest}`,
+      `${held}. Instructions:\n${m.instructions}`,
+      m.earlier.length
+        ? `${held}. Earlier in this call:\n${m.earlier.map((e) => `${e.role}: ${e.content}`).join("\n")}`
+        : `Earlier turns in this call: ${m.earlierTurns}`,
+    ];
+    t.sent.append(
+      el("summary", `Sent to ${m.to}. Tap to see what was sent.`),
+      el("pre", exact.join("\n\n")),
+    );
+    t.reply.append(el("b", "Came back: "), t.text);
+    light("brain", true);
+    thinking = true;
+  }
+  if (m.t === "delta") turn(m.n).text.textContent += m.piece;
+  if (m.t === "reply") {
+    const t = turn(m.n);
+    light("brain", false);
+    thinking = false;
+    if (m.error) {
+      t.reply.append(el("span", ` Failed: ${m.error}`, "text-sm text-warn"));
+      return;
+    }
+    const whole = m.whole ?? 0;
+    t.text.textContent = m.reply;
+    if (m.newer) t.said.textContent = "Not spoken: you had said something newer.";
+    t.time.textContent = `Reply started after ${((m.first ?? whole) / 1000).toFixed(1)} s, finished after ${(whole / 1000).toFixed(1)} s.`;
+    current = t;
+  }
+  if (m.t === "said") {
+    const line = current?.said ?? add(el("p", "", "small"));
+    line.textContent += line.textContent ? ` ${m.text}` : `Read aloud: ${m.text}`;
+  }
+  if (m.t === "sound")
+    turn(m.n).time.textContent += ` First sound ${(m.ms / 1000).toFixed(1)} s after that.`;
+  if (m.t === "cut") {
+    hush();
+    add(el("p", "You talked over it, so the voice stopped.", "small"));
+  }
+  if (m.t === "note") {
+    if (!live) status(m.text);
+    add(el("p", m.text, NOTE[m.kind]));
+  }
+  if (m.t === "ended") stop(true);
+}
+const NOTE: Record<string, string> = { dropped: "text-sm", error: "text-sm text-warn" };
+const byClick = () => input("listen").value === "clicks";
+const tell = (m: ToServer) => {
+  if (socket?.readyState === 1) socket.send(JSON.stringify(m));
+};
+
+connectWords(tell);
+wordsBox(live, byClick());
+$("listen").addEventListener("change", () => {
+  if (!live) wordsBox(live, byClick());
+});
+
+// A new chat, or one that has ended: what was shown makes room.
+function clearTalk() {
+  carrying = false;
+  minds.clear();
+  clearFlow();
+  void callStarted();
+  $("mind").replaceChildren(el("p", "Starting…", "small"));
+}
+
+async function start() {
+  go.disabled = true;
+  chat = recall("chat", "");
+  carrying = chat !== "";
+  if (!carrying) {
+    chat = Array.from(crypto.getRandomValues(new Uint32Array(3)), (n) => n.toString(36)).join("");
+    clearTalk();
+  }
+  status("Asking for the microphone…");
+  try {
+    if (!navigator.mediaDevices)
+      throw new Error("this browser gives no microphone to this address");
+    const { audioSession } = navigator as { audioSession?: { type: string } };
+    if (audioSession) audioSession.type = "play-and-record"; // iPhone: hear and speak at once
+    audio = new AudioContext();
+    const clean = !byClick(); // filters made for speech can wipe a click out
+    clicking = !clean;
+    const draft = clicking && carrying ? words() : "";
+    showWords(draft);
+    wordsBox(live, clicking);
+    stream = await navigator.mediaDevices.getUserMedia({
+      audio: {
+        echoCancellation: clean,
+        noiseSuppression: clean,
+        autoGainControl: clean,
+        channelCount: 1,
+      },
+    });
+    await audio.audioWorklet.addModule("/mic.ts");
+    await wake(audio);
+    const node = new AudioWorkletNode(audio, "mic");
+    const silent = audio.createGain();
+    silent.gain.value = 0;
+    audio.createMediaStreamSource(stream).connect(node).connect(silent).connect(audio.destination);
+    const ws = new WebSocket(
+      `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/call`,
+    );
+    socket = ws;
+    ws.binaryType = "arraybuffer";
+    ws.onopen = () =>
+      tell({
+        t: "start",
+        brain: input("brain").value,
+        listen: clicking ? "clicks" : "open",
+        boost: Number(input("boost").value),
+        model: input("model").value,
+        voices: { talk: input("voice-talk").value, rule: input("voice-rule").value },
+        instructions: input("instructions").value,
+        chat,
+        draft,
+      });
+    ws.onmessage = (event) =>
+      typeof event.data === "string" ? receive(JSON.parse(event.data)) : play(event.data);
+    ws.onclose = () => lost();
+    node.port.onmessage = (event: MessageEvent<ArrayBuffer>) => {
+      const samples = new Int16Array(event.data);
+      let sum = 0;
+      for (const s of samples) sum += (s / 32768) ** 2;
+      const level = Math.sqrt(sum / samples.length);
+      $<HTMLMeterElement>("level").value = level;
+      light("mic", level > 0.02);
+      if (live && ws.readyState === 1) ws.send(event.data);
+    };
+    go.textContent = "Stop call";
+    go.disabled = false;
+  } catch (error) {
+    stop(true);
+    status(`Could not start: ${error instanceof Error ? error.message : error}`);
+  }
+}
+
+/** `over` when the call has ended, and not only this page's part in it. */
+function stop(over: boolean) {
+  if (over) {
+    remember("chat");
+    remember("in-call");
+  }
+  letGo?.();
+  letGo = undefined;
+  if (!audio) {
+    go.disabled = false;
+    return;
+  }
+  hush();
+  for (const track of stream?.getTracks() ?? []) track.stop();
+  void audio.close();
+  const old = socket;
+  audio = stream = socket = undefined;
+  live = false;
+  wordsBox(live, byClick());
+  current = undefined;
+  thinking = false;
+  turns = new Map();
+  if (old) {
+    old.onclose = null;
+    old.close();
+  }
+  for (const id of ["mic", "stt", "brain", "tts", "spk"]) light(id, false);
+  $<HTMLMeterElement>("level").value = 0;
+  void awake?.release();
+  awake = undefined;
+  go.textContent = "Start call";
+  go.disabled = false;
+  status("Not in a call.");
+}
+
+document.addEventListener("go-part", (e) => {
+  if (live) tell({ t: "go", i: (e as CustomEvent<number>).detail });
+});
+go.onclick = () => (audio ? stop(true) : void start());
+
+// ---- coming back: the page as you left it, and the call if you left one
+
+const AN_HOUR = 60 * 60_000;
+const CALL = "chatsworth-call"; // held by the one tab that is in a call
+const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/** Starts the sound. A browser may want a tap first, and then nothing is heard or sent until there is one. */
+async function wake(sound: AudioContext) {
+  await Promise.race([sound.resume(), pause(800)]);
+  if (sound.state === "running") return;
+  const again = () => void sound.resume();
+  for (const tap of ["pointerdown", "keydown"]) addEventListener(tap, again, { once: true });
+  sound.onstatechange = () => {
+    if (sound.state === "running" && live) status("Listening. Talk now.");
+  };
+}
+
+async function reachable() {
+  try {
+    return (await fetch("/clicks.json", { signal: AbortSignal.timeout(4000) })).ok;
+  } catch {
+    return false;
+  }
+}
+const elsewhere = async () =>
+  (await navigator.locks?.query())?.held?.some(({ name }) => name === CALL) ?? false;
+
+let coming = false;
+/** Carries on the call this browser was in, if it was cut off within the hour. */
+async function comeBack() {
+  const left = recall("in-call", 0);
+  if (coming || audio || !left || document.hidden) return;
+  if (!carry.checked || Date.now() - left > AN_HOUR) return remember("in-call");
+  coming = true;
+  while (!document.hidden && !audio && !(await reachable())) {
+    status("Server unreachable");
+    await pause(3000);
+  }
+  if (!document.hidden && !audio && !(await elsewhere())) await start();
+  coming = false;
+}
+/** The line went dead, without either side ending the call. */
+function lost() {
+  stop(false);
+  status("Server unreachable");
+  setTimeout(comeBack, 1000);
+}
+setInterval(() => {
+  if (live) remember("in-call", Date.now());
+}, 10_000);
+
+const carry = $<HTMLInputElement>("carry");
+carry.checked = recall("carry", true);
+carry.onchange = () => remember("carry", carry.checked);
+
+// Whether this browser will ask for the microphone again. Only the browser can decide that.
+const MIC: Record<string, string> = {
+  granted: "This browser remembers that this page may use the microphone.",
+  prompt: "This browser will ask before it lets the page use the microphone.",
+  denied: "This browser keeps the microphone from this page. You can change that in its settings.",
+};
+navigator.permissions
+  ?.query({ name: "microphone" as PermissionName })
+  .then((mic) => {
+    const say = () => {
+      $("mic-says").textContent = MIC[mic.state];
+    };
+    mic.onchange = say;
+    say();
+  })
+  .catch(() => {}); // it doesn't say
+
+$("forget-all").onclick = () => {
+  stop(true);
+  forgetAll();
+  location.reload();
+};
+
+// What was shown, and where you were in it.
+const MOST = 60; // boxes kept in each list
+for (const id of ["log", "mind"]) {
+  const shown = recall<string>(id, "");
+  if (shown) $(id).innerHTML = shown; // this page's own, saved below
+  if (shown && id === "log") empty = false;
+  keepView(id, () => {
+    while ($(id).children.length > MOST) $(id).lastChild?.remove();
+    return $(id).innerHTML;
+  });
+}
+restoreFlow(recall<KeptRow[]>("flow", []));
+keepView("flow", keptFlow);
+showWords(recall("words", ""));
+keepView("words", words);
+const at = recall("scroll", 0);
+keepView("scroll", () => scrollY);
+for (const ms of [0, 500]) setTimeout(() => at && scrollY < at && scrollTo(0, at), ms); // some of it loads later
+
+void navigator.serviceWorker?.register("/sw.ts", { type: "module" }).catch(() => {});
+void comeBack();

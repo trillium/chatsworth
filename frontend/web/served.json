@@ -1,0 +1,19 @@
+[
+  "app.ts",
+  "dom.ts",
+  "flow.ts",
+  "clicks.ts",
+  "sounds.ts",
+  "misses.ts",
+  "icons.ts",
+  "mic.ts",
+  "files.ts",
+  "keep.ts",
+  "effects.ts",
+  "sw.ts",
+  "unreachable.html",
+  "app.webmanifest",
+  "icon-180.png",
+  "icon-192.png",
+  "icon-512.png"
+]

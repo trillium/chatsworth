@@ -1,6 +1,6 @@
 # Project instructions
 
-Built on [canon](https://github.com/trillium/canon), without the parts for Next.js, React and Supabase. TypeScript strict, Biome, Bun runtime, pnpm packages. No framework and no build step. The server makes the style with Tailwind v4 as it is asked for, from `src/web/style.css` and the classes in `src/web`; prefer utilities in the markup, and keep `@layer components` for widgets with many states.
+Built on [canon](https://github.com/trillium/canon), without the parts for Next.js, React and Supabase. TypeScript strict, Biome, Bun runtime, pnpm packages. No framework and no build step. The server makes the style with Tailwind v4 as it is asked for, from a frontend's `style.css` and the classes in its files; prefer utilities in the markup, and keep `@layer components` for widgets with many states.
 
 ## Commands
 
@@ -13,14 +13,16 @@ Built on [canon](https://github.com/trillium/canon), without the parts for Next.
 
 ## Layout
 
-- `src/server` serves the page and carries a call; `src/speech` hears and speaks; `src/web` runs in the browser
-- `src/shared` holds the types that both sides use
-- `src/codemap` is the Files tab's view of all of this: see `docs/code-map.md`
+- `frontend/<name>` is a page and `backend/<name>` a server for it; today `frontend/web` and `backend/bun`
+- `contract` holds what the two say to each other, and is all they share: see `contract/README.md`
+- `backend/bun/speech` hears and speaks; `backend/bun/codemap` is the Files tab's view of all of this: see `docs/code-map.md`
+- `.capabilities` has one file for each ability, written before the code that adds it: see `.capabilities/README.md`
+- `e2e` holds whole calls and the page, `test` the rules for the whole repository
 
 ## Conventions
 
 - Every file opens with a comment that says what it is for. The Files tab shows it.
-- The browser gets each file of `src/web` with its types taken out, so a new one needs a line in `PAGES` in `src/server/main.ts`.
+- The browser gets each file of `frontend/web` with its types taken out, and only those in its `served.json`.
 - Nothing personal goes into the repository: settings live in `chatsworth.config.json`, and `data/` holds notes and downloads. Git ignores both.
 
 ## Enforcement

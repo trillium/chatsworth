@@ -14,5 +14,5 @@
     "resolveJsonModule": true,
     "isolatedModules": true
   },
-  "include": ["src", "test", "e2e"]
+  "include": ["contract", "frontend", "backend", "test", "e2e"]
 }

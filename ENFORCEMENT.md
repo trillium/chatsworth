@@ -12,7 +12,7 @@ Kinds: `structure` (the mistake cannot be written), `lint`, `hook`, `ci`, `test`
 | TypeScript strict; types check before merge                              | structure | `tsconfig.json`, `.github/workflows/ci.yml`                 | -         |
 | Only types that can be erased, so there is no build step                 | structure | `tsconfig.json`                                             | -         |
 | Unit tests pass before merge                                             | ci        | `.github/workflows/ci.yml`                                  | -         |
-| The code map serves page code exactly as Bun would, line for line        | test      | `test/erase.test.ts`                                        | -         |
+| The code map serves page code exactly as Bun would, line for line        | test      | `backend/bun/test/erase.test.ts`                            | -         |
 | No raw emoji in source; use Lucide                                       | hook      | `scripts/check-no-emoji.mjs`                                | -         |
 | Commit messages follow `type(scope): description`                        | hook      | `.husky/commit-msg`                                         | -         |
 | No direct pushes to `main` or `master`                                   | hook      | `.husky/pre-push`                                           | -         |
@@ -20,4 +20,5 @@ Kinds: `structure` (the mistake cannot be written), `lint`, `hook`, `ci`, `test`
 | No secrets in a commit                                                   | hook      | `.husky/pre-commit`                                         | -         |
 | Settings, certificates, notes and recordings stay out of git             | structure | `./.gitignore`                                              | -         |
 | Prose is spell-checked                                                   | lint      | `cspell.json`, `.github/workflows/ci.yml`                   | -         |
+| A frontend and a backend share only `contract/`                          | test      | `test/layout.test.ts`                                       | -         |
 | Every rule above has an enforcer that exists; no exception has expired   | ci        | `scripts/check-enforcement.mjs`, `.github/workflows/ci.yml` | -         |

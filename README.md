@@ -33,7 +33,13 @@ of an hour. Setup has a switch for that, and a button that forgets it all.
 Whether the microphone needs a new yes each time is up to the browser. Some also want one tap before they play sound.
 
 Setup can also make the page react: pick what happens, like a sound you make, and it flashes or glows in a color of yours.
-`src/web/effects.ts` lists what can set it off and what it can do, one line each.
+`frontend/web/effects.ts` lists what can set it off and what it can do, one line each.
+
+## Layout
+
+A page lives in `frontend/<name>` and a server in `backend/<name>`, so there can be several of each. Today there is one
+of each, `frontend/web` and `backend/bun`. What they say to each other is in [contract](contract/README.md). What the
+app can do, one file an ability, is in [.capabilities](.capabilities/README.md).
 
 ## Brains
 
@@ -87,7 +93,7 @@ Without `done`, the page reads out what the program printed. With `"reads": "lis
 `{ "title", "description" }` and reads it an item at a time. "Go next" goes on, "tell me more" reads the text of the item
 you are at, and "back to the list" returns.
 
-The page's own commands can learn words too. Under `alsoSay`, name a command by its id in `src/server/commands.ts` and list
+The page's own commands can learn words too. Under `alsoSay`, name a command by its id in `backend/bun/commands.ts` and list
 what else you want to say for it, like `{ "quiet": ["hush"] }`.
 
 ## Your Talon commands
@@ -135,5 +141,5 @@ formatting and the spelling. [CLAUDE.md](CLAUDE.md) and [ENFORCEMENT.md](ENFORCE
 
 MIT. The speech code comes from Infinitary and pi-roam-voice, also MIT. The speech program and its models are downloaded,
 not included, and keep their own licences: Supertonic 3 is under BigScience Open RAIL-M, which restricts some uses, and
-Parakeet under CC BY 4.0. See [src/speech/NOTICE.md](src/speech/NOTICE.md). Icons are from
+Parakeet under CC BY 4.0. See [backend/bun/speech/NOTICE.md](backend/bun/speech/NOTICE.md). Icons are from
 [Lucide](https://lucide.dev), ISC License.

@@ -5,6 +5,7 @@
   "cert": "certs/server.crt",
   "key": "certs/server.key",
   "data": "data",
+  "frontend": "web",
   "keepMisses": true,
   "claude": {
     "command": "claude",

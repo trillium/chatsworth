@@ -7,7 +7,9 @@ import { fileURLToPath } from "node:url";
 
 const ROOT = fileURLToPath(new URL("..", import.meta.url));
 const PORT = process.env.CHATSWORTH_PORT ?? "4410";
-const MAP = ["--preload", "./src/codemap/start.ts"];
+const MAP = ["--preload", "./backend/bun/codemap/start.ts"];
+// How each backend is started. CHATSWORTH_BACKEND picks one, and another adds its line here.
+const BACKENDS: Record<string, string[]> = { bun: [process.execPath, "backend/bun/main.ts"] };
 
 export type Server = Awaited<ReturnType<typeof startServer>>;
 
@@ -32,7 +34,10 @@ function standIns(folder: string, detector: boolean) {
 export async function startServer({ map = false, detector = false } = {}) {
   const folder = mkdtempSync(join(tmpdir(), "chatsworth-"));
   const notes = join(folder, "notes.jsonl");
-  const child = spawn(process.execPath, [...(map ? MAP : []), "src/server/main.ts"], {
+  const name = process.env.CHATSWORTH_BACKEND ?? "bun";
+  const [command, ...args] = BACKENDS[name] ?? [];
+  if (!command) throw new Error(`no backend named "${name}"`);
+  const child = spawn(command, [...(map ? MAP : []), ...args], {
     cwd: ROOT,
     env: {
       ...process.env,

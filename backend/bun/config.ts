@@ -1,0 +1,71 @@
+// Settings: what is written here, then chatsworth.config.json, then a few environment variables.
+// chatsworth.config.example.json shows every one.
+import { existsSync, readFileSync } from "node:fs";
+import { join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import type { Program, Sounds } from "../../contract/messages.ts";
+
+const ROOT = fileURLToPath(new URL("../..", import.meta.url));
+const FILE = resolve(ROOT, process.env.CHATSWORTH_CONFIG ?? "chatsworth.config.json");
+type Given = {
+  host?: string;
+  port?: number;
+  addresses?: string[];
+  cert?: string;
+  key?: string;
+  data?: string;
+  frontend?: string;
+  claude?: { command?: string; models?: string[] };
+  ollama?: { url?: string; models?: string[] };
+  tiny?: { url?: string; ssh?: string; models?: string[] };
+  keepMisses?: boolean;
+  tools?: Program[];
+  alsoSay?: Record<string, string[]>;
+  talon?: { command?: string[]; folders?: string[]; spelled?: Record<string, string> };
+  clicks?: { command?: string[]; sounds?: Partial<Sounds> };
+};
+const given: Given = existsSync(FILE) ? JSON.parse(readFileSync(FILE, "utf8")) : {};
+const DATA = resolve(ROOT, given.data ?? "data");
+
+// Which folder of frontend/ the page comes from.
+const NAME = process.env.CHATSWORTH_FRONTEND ?? given.frontend ?? "web";
+const FRONTEND = resolve(ROOT, "frontend", NAME);
+if (!existsSync(join(FRONTEND, "served.json")))
+  throw new Error(`no frontend named "${NAME}": frontend/${NAME}/served.json is missing`);
+
+export const config = {
+  host: given.host ?? "localhost", // only for the address printed at the start
+  port: Number(process.env.CHATSWORTH_PORT ?? given.port ?? 4400),
+  addresses: given.addresses ?? ["127.0.0.1"], // this computer only
+  cert: given.cert && resolve(ROOT, given.cert),
+  key: given.key && resolve(ROOT, given.key),
+  frontend: FRONTEND,
+  speech: resolve(DATA, "speech"),
+  workspace: resolve(DATA, "brain"),
+  claude: { command: "claude", models: ["sonnet", "opus", "haiku"], ...given.claude },
+  ollama: { url: "http://127.0.0.1:11434", models: ["qwen3-coder:30b"], ...given.ollama },
+  tiny: { url: "http://127.0.0.1:11434", ssh: "", models: ["qwen2.5:0.5b"], ...given.tiny },
+  tools: given.tools ?? [], // none are built in
+  alsoSay: given.alsoSay ?? {}, // more words for the page's own commands, by id
+  talon: {
+    command: given.talon?.command ?? [], // with none, Talon is left alone
+    folders: given.talon?.folders ?? [],
+    spelled: given.talon?.spelled ?? {}, // how speech to text writes a word, and how your rule does
+    saved: resolve(DATA, "talon.json"),
+  },
+  clicks: {
+    command: given.clicks?.command ?? [], // with none, the page has buttons for the same
+    sounds: {
+      start: ["cluck"],
+      stop: ["tongue-click"],
+      back: ["lip-pop"],
+      ...given.clicks?.sounds,
+    },
+  },
+  sounds: resolve(DATA, "sounds.jsonl"), // clicks that were heard, for tuning a detector
+  misses: {
+    on: given.keepMisses ?? false,
+    folder: resolve(process.env.CHATSWORTH_MISSES ?? resolve(DATA, "misses")),
+  },
+  notes: resolve(process.env.CHATSWORTH_NOTES ?? resolve(DATA, "notes.jsonl")),
+};
