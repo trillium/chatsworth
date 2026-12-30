@@ -1,0 +1,17 @@
+# dependencies
+node_modules
+.pnpm-store
+
+# yours alone: the settings, the web key, what was said, and downloads
+chatsworth.config.json
+certs
+data
+
+# made by tests
+e2e/audio
+e2e/shots
+
+# misc
+.DS_Store
+*.log
+*.tsbuildinfo
