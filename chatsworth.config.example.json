@@ -27,6 +27,10 @@
       "back": ["lip-pop"]
     }
   },
+  "talon": {
+    "command": ["ssh", "second-computer", "~/.talon/bin/repl"],
+    "folders": ["home"]
+  },
   "tools": [
     {
       "say": ["lamp on", "turn on the lamp"],
