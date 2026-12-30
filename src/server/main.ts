@@ -10,6 +10,7 @@ import { browserCode } from "./browser-code.ts";
 import { call } from "./call.ts";
 import { COMMANDS } from "./commands.ts";
 import { config } from "./config.ts";
+import { readClip, readMisses } from "./misses.ts";
 import { KINDS, readNotes } from "./notes.ts";
 
 const JS = "text/javascript; charset=utf-8";
@@ -45,6 +46,14 @@ function handle(request: IncomingMessage, response: ServerResponse) {
   const path = (request.url ?? "/").split("?")[0] ?? "/";
   if (path === "/brains.json") return json(response, BRAINS);
   if (path === "/notes.json") return json(response, { kinds: KINDS, notes: readNotes() });
+  if (path === "/misses.json")
+    return json(response, { on: config.misses.on, misses: readMisses() });
+  const clip = path.match(/^\/misses\/(\w+)\.wav$/);
+  if (clip) {
+    const sound = readClip(clip[1]);
+    if (!sound) return response.writeHead(404).end("Not found");
+    return response.writeHead(200, { "content-type": "audio/wav" }).end(sound);
+  }
   if (path === "/commands.json") return json(response, COMMANDS);
   if (path === "/clicks.json") return json(response, CLICKS);
   if (globalThis.codemap?.answer(path, request, response)) return; // the code map, when it is switched on

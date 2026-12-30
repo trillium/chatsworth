@@ -22,8 +22,10 @@ import { openLocalVoice } from "../speech/voice.ts";
 import { isEcho, meaningful, spokenSentences } from "../speech/words.ts";
 import { BRAINS, type Brain, BusyError, makeBrain, type State, type Watch } from "./brain.ts";
 import { makeClicks } from "./clicks.ts";
+import { almostCommand, closest } from "./closest.ts";
 import { COMMANDS, commandFor } from "./commands.ts";
 import { loadBetween, watchLoad } from "./load.ts";
+import { watchMisses } from "./misses.ts";
 import { type NoteStart, noteFor, saveNote, takeBack } from "./notes.ts";
 
 // The brain puts this between the parts of a reply. The voice reads one part, then waits for "go next".
@@ -141,6 +143,8 @@ export function call(browser: WebSocket, speech: LocalSpeechServer) {
   let saved: Note | undefined;
   /** What was just said, and what came of it. */
   let recent: { said: string; became: string }[] = [];
+  /** Set when what is not understood is kept. */
+  let misses: ReturnType<typeof watchMisses>;
   /** Set when you talk with clicks. */
   let clicks: ReturnType<typeof makeClicks> | undefined;
   let asked = "";
@@ -202,6 +206,8 @@ export function call(browser: WebSocket, speech: LocalSpeechServer) {
         ? "It sounded like the voice hearing itself."
         : "There was no real word in it.";
       packet(turn, "dropped", { title: "Dropped", text: why });
+      const near = closest(text);
+      misses?.add({ kind: "dropped", heard: text, why, closest: near }, turn.start, turn.end);
       note(`Speech to text wrote “${text}”, and it was dropped. ${why}`, "dropped");
     });
   }
@@ -449,7 +455,7 @@ export function call(browser: WebSocket, speech: LocalSpeechServer) {
   }
 
   // Deterministic, and nothing on the list matches: a tone, and nothing else changes.
-  function missed(turn: Turn) {
+  function missed(turn: Turn, said: string) {
     replayUntil = Math.max(replayUntil, soundUntil); // the voice plays on, so its echo still has to be known
     packet(turn, "missed", {
       title: "Not recognized",
@@ -457,6 +463,7 @@ export function call(browser: WebSocket, speech: LocalSpeechServer) {
       facts: [
         ["Played", "The misrecognition tone"],
         ["Sent to a model", "No"],
+        ["Closest command", closest(said).say],
       ],
     });
     send({ t: "tone" });
@@ -803,6 +810,7 @@ export function call(browser: WebSocket, speech: LocalSpeechServer) {
     const was = (became: string) => {
       recent.push({ said, became });
       recent = recent.slice(-6);
+      misses?.followed({ said, became }, became !== "not recognized");
     };
     if (command) {
       if (over) shush();
@@ -825,9 +833,12 @@ export function call(browser: WebSocket, speech: LocalSpeechServer) {
         return was("more of the note");
       }
       was("not recognized");
-      return missed(turn);
+      misses?.add({ kind: "not a command", heard: said, closest: closest(said) }, turn.start);
+      return missed(turn, said);
     }
     was("sent to the brain");
+    if (almostCommand(said))
+      misses?.add({ kind: "close to a command", heard: said, closest: closest(said) }, turn.start);
     queue.push({ request: said, turn });
     void think();
   }
@@ -867,6 +878,8 @@ export function call(browser: WebSocket, speech: LocalSpeechServer) {
     closeNote(true);
     clicks?.close();
     clicks = undefined;
+    misses?.close();
+    misses = undefined;
     session?.close();
     brain?.close();
     session = brain = mouth = last = utter = undefined;
@@ -896,6 +909,11 @@ export function call(browser: WebSocket, speech: LocalSpeechServer) {
       const thinker = thinking();
       if (!thinker || browser.readyState !== 1) return opened.close(); // the call ended meanwhile
       session = opened;
+      const listen = m.listen === "clicks" ? "clicks" : "open";
+      misses = watchMisses(
+        () => ({ brain: strict ? "strict" : choice.brain, model: choice.model, listen }),
+        () => send({ t: "miss" }),
+      );
       if (m.listen === "clicks")
         clicks = makeClicks({
           send,
@@ -912,6 +930,7 @@ export function call(browser: WebSocket, speech: LocalSpeechServer) {
   }
 
   browser.on("message", (data, binary) => {
+    if (binary) misses?.audio(data as Buffer);
     if (binary) return clicks ? clicks.audio(data as Buffer) : session?.sendAudio(data as Buffer);
     let m: ToServer;
     try {
@@ -922,7 +941,10 @@ export function call(browser: WebSocket, speech: LocalSpeechServer) {
     if (m.t === "start") void start(m);
     if (m.t === "stop") end();
     if (m.t === "go") tapped(m.i);
-    if (m.t === "press") clicks?.press(m.do);
+    if (m.t === "press") {
+      misses?.followed({ button: m.do }, true);
+      clicks?.press(m.do);
+    }
     if (m.t === "draft") clicks?.edit(String(m.text).slice(0, 8000));
   });
   browser.on("close", end);

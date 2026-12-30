@@ -5,6 +5,7 @@
   "cert": "certs/server.crt",
   "key": "certs/server.key",
   "data": "data",
+  "keepMisses": true,
   "claude": {
     "command": "claude",
     "models": ["sonnet", "opus", "haiku"]

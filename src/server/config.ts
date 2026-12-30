@@ -17,6 +17,7 @@ type Given = {
   claude?: { command?: string; models?: string[] };
   ollama?: { url?: string; models?: string[] };
   tiny?: { url?: string; ssh?: string; models?: string[] };
+  keepMisses?: boolean;
   clicks?: { command?: string[]; sounds?: Partial<Sounds> };
 };
 const given: Given = existsSync(FILE) ? JSON.parse(readFileSync(FILE, "utf8")) : {};
@@ -43,5 +44,9 @@ export const config = {
     },
   },
   sounds: resolve(DATA, "sounds.jsonl"), // clicks that were heard, for tuning a detector
+  misses: {
+    on: given.keepMisses ?? false,
+    folder: resolve(process.env.CHATSWORTH_MISSES ?? resolve(DATA, "misses")),
+  },
   notes: resolve(process.env.CHATSWORTH_NOTES ?? resolve(DATA, "notes.jsonl")),
 };

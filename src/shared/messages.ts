@@ -105,7 +105,7 @@ export type ToPage =
   | { t: "tone"; kind?: ClickAct }
   | { t: "clicks"; state: ClickState; draft: string; writing: boolean }
   | { t: "noise"; name: string; near: boolean; power?: number; prob?: number }
-  | { t: "cut" | "noted" | "ended" };
+  | { t: "cut" | "noted" | "miss" | "ended" };
 
 export type ToServer =
   | {
@@ -149,3 +149,27 @@ export type ClickAct = "start" | "stop" | "submit" | "next" | "previous";
 export type Sounds = { start: string[]; stop: string[]; back: string[] };
 /** What the page is told of it: whether sounds are listened for, and which. */
 export type ClickSetup = { detector: boolean; sounds: Sounds };
+
+/** Something that was not understood, with what you did in the half minute after it. */
+export type Miss = {
+  id: string;
+  at: string;
+  kind: "dropped" | "not a command" | "close to a command" | "almost a sound";
+  /** The words, or the name of the sound. */
+  heard: string;
+  why?: string;
+  closest?: { say: string; score: number };
+  prob?: number;
+  setup: { brain: Answerer; model?: string; listen: "open" | "clicks" };
+  /** Whether its sound was kept. */
+  clip: boolean;
+  next: AfterMiss[];
+};
+/** `after` counts the seconds since. */
+export type AfterMiss = {
+  said?: string;
+  sound?: string;
+  button?: string;
+  became?: string;
+  after: number;
+};
