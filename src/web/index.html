@@ -42,6 +42,10 @@
 <h2>Commands you can say</h2>
 <p class="small">Said on their own, these run the same way every time. The page matches the words itself, so they never reach the brain or join its chat. Pick Deterministic as the brain, or say “commands only”, and nothing else does anything: other words just get a tone.</p>
 <dl id="commands"></dl>
+<h2>Notes you can leave</h2>
+<p class="small">In Deterministic, start with one of these and keep talking. A pause of two and a half seconds ends the note. Each is saved as JSON on the server, with what was said just before it, for whoever works on the page.</p>
+<dl id="note-kinds"></dl>
+<div id="notes"></div>
 <h2>Voices</h2>
 <p class="small">One voice for what a brain wrote, another for what the page says by itself. Changes start with the next call.</p>
 <p class="bar"><label>Conversational <select id="voice-talk"></select></label><label>Deterministic <select id="voice-rule"></select></label></p>
@@ -61,7 +65,7 @@
 <ul>
 <li><b>To a model:</b> with Claude picked, the text of what you say goes to Anthropic on your Claude login and counts toward your usage. The audio never leaves your own computers. With a local model or Echo, neither do the words.</li>
 <li><b>Added by Claude Code:</b> besides what is shown per turn, it adds a few lines of its own (today's date, the computer and folder it runs in, your account email). This page cannot show those word for word.</li>
-<li><b>Saved:</b> this page writes no audio or transcript to disk. Reload and the log is gone. Only the timing numbers under Flow stay, in this browser.</li>
+<li><b>Saved:</b> apart from the notes you leave, this page writes no audio or words to disk. Reload and the log is gone. Only the timing numbers under Flow stay, in this browser.</li>
 </ul>
 </section>
 </main>

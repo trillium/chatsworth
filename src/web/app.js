@@ -206,7 +206,41 @@ fetch("/commands.json")
     ),
   );
 
+// Notes you left by voice, newest first.
+async function showNotes() {
+  const { kinds, notes } = await (await fetch("/notes.json")).json();
+  $("note-kinds").replaceChildren(
+    ...kinds.flatMap((k) => [
+      el(
+        "dt",
+        k.say
+          .slice(0, 4)
+          .map((s) => `“${s}…”`)
+          .join(", "),
+      ),
+      el("dd", k.does),
+    ]),
+  );
+  $("notes").replaceChildren(
+    ...(notes.length
+      ? notes.toReversed().map((n) => {
+          const box = el("details", "", "box");
+          box.append(
+            el(
+              "summary",
+              `${n.type}: ${n.text}${n.status === "taken back" ? " (taken back)" : ""}`,
+            ),
+            el("pre", JSON.stringify(n, null, 2)),
+          );
+          return box;
+        })
+      : [el("p", "None yet.", "small")]),
+  );
+}
+void showNotes();
+
 function receive(m) {
+  if (m.t === "noted") void showNotes();
   flow[m.t]?.(m);
   if (m.t === "brain") {
     $("brain").value = m.brain;

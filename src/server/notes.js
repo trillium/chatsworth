@@ -1,5 +1,5 @@
 // Spoken notes for whoever works on this page: suggestions, expectations and complaints, one JSON object per line.
-import { appendFileSync, mkdirSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { randomUUID } from "node:crypto";
 import { config } from "./config.js";
@@ -65,3 +65,22 @@ export const takeBack = (id) =>
     type: "taken back",
     of: id,
   });
+
+// Every note, oldest first; one that was taken back says so.
+export function readNotes() {
+  if (!existsSync(FILE)) return [];
+  const all = readFileSync(FILE, "utf8")
+    .split("\n")
+    .filter(Boolean)
+    .flatMap((l) => {
+      try {
+        return [JSON.parse(l)];
+      } catch {
+        return [];
+      }
+    });
+  const gone = new Set(all.filter((n) => n.type === "taken back").map((n) => n.of));
+  return all
+    .filter((n) => n.type !== "taken back")
+    .map((n) => (gone.has(n.id) ? { ...n, status: "taken back" } : n));
+}

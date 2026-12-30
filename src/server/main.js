@@ -8,6 +8,7 @@ import { BRAINS } from "./brain.js";
 import { call } from "./call.js";
 import { COMMANDS } from "./commands.js";
 import { config } from "./config.js";
+import { KINDS, readNotes } from "./notes.js";
 
 const JS = "text/javascript; charset=utf-8";
 const PAGES = {
@@ -33,6 +34,7 @@ const json = (response, data) =>
 function handle(request, response) {
   const path = request.url.split("?")[0];
   if (path === "/brains.json") return json(response, BRAINS);
+  if (path === "/notes.json") return json(response, { kinds: KINDS, notes: readNotes() });
   if (path === "/commands.json") return json(response, COMMANDS);
   const page = PAGES[path];
   if (!page) return response.writeHead(404).end("Not found");
