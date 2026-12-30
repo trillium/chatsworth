@@ -57,3 +57,13 @@ if ! echo "$MSG" | grep -qE "$pattern"; then
   echo ""
   exit 1
 fi
+
+# --- A new ability brings its entry ---
+# See .capabilities/README.md.
+if echo "$MSG" | grep -qE "^feat(\(|:)" &&
+  ! git diff --cached --name-only | grep -qE '^\.capabilities/.+\.md$'; then
+  echo ""
+  echo "ERROR: a feat commit adds or changes an entry in .capabilities (see its README.md)."
+  echo ""
+  exit 1
+fi

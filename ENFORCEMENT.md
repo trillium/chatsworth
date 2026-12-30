@@ -21,4 +21,6 @@ Kinds: `structure` (the mistake cannot be written), `lint`, `hook`, `ci`, `test`
 | Settings, certificates, notes and recordings stay out of git             | structure | `./.gitignore`                                              | -         |
 | Prose is spell-checked                                                   | lint      | `cspell.json`, `.github/workflows/ci.yml`                   | -         |
 | A frontend and a backend share only `contract/`                          | test      | `test/layout.test.ts`                                       | -         |
+| A `feat` commit adds or changes an ability in `.capabilities`            | hook      | `.husky/commit-msg`                                         | -         |
+| Every ability file is whole, listed, and names files that exist          | test      | `test/capabilities.test.ts`                                 | -         |
 | Every rule above has an enforcer that exists; no exception has expired   | ci        | `scripts/check-enforcement.mjs`, `.github/workflows/ci.yml` | -         |
