@@ -11,7 +11,7 @@
 <body data-tab="flow">
 <header>
 <h1>Chatsworth</h1>
-<div class="bar"><button id="go">Start call</button>
+<div class="bar"><button type="button" id="go">Start call</button>
 <label>Brain <select id="brain"><option value="claude">Claude</option><option value="local">Local model</option><option value="tiny">Tiny model</option><option value="strict">Deterministic</option><option value="echo">Echo (no model)</option></select></label>
 <label>Model <select id="model"></select></label></div>
 <p id="status">Not in a call.</p><meter id="level" min="0" max="0.3" value="0" title="What your mic hears"></meter>
@@ -22,14 +22,14 @@
 <div class="gauge" id="l-mem"><span>Memory</span><b>–</b><u><i></i></u></div>
 <p class="small" id="l-tools">The server's load shows here during a call.</p>
 </section>
-<nav class="tabs"><button data-tab="flow">Flow</button><button data-tab="voice"><span class="narrow">Voice</span><span class="wide">Side by side</span></button><button data-tab="mind" class="narrow">Brain</button><button data-tab="files">Files</button><button data-tab="setup">Setup</button></nav>
+<nav class="tabs"><button type="button" data-tab="flow">Flow</button><button type="button" data-tab="voice"><span class="narrow">Voice</span><span class="wide">Side by side</span></button><button type="button" data-tab="mind" class="narrow">Brain</button><button type="button" data-tab="files">Files</button><button type="button" data-tab="setup">Setup</button></nav>
 <main>
 <section id="side-flow">
 <div id="flow"><p class="small">Nothing yet. Press Start call, allow the microphone, and talk. Each thing you say becomes a row of icons, and tapping one shows what it carried.</p></div>
 <div id="compare-box" hidden>
 <h2>Brains compared</h2>
 <table><thead><tr><th>Brain</th><th>You waited</th><th>Thinking</th><th>Graphics</th><th>Turns</th></tr></thead><tbody id="compare"></tbody></table>
-<p class="small">Middle values. "You waited" runs from your last word to the first sound back. Graphics covers everything running on the server, not only this page. <button id="forget" class="link">Clear these numbers</button></p>
+<p class="small">Middle values. "You waited" runs from your last word to the first sound back. Graphics covers everything running on the server, not only this page. <button type="button" id="forget" class="link">Clear these numbers</button></p>
 </div>
 </section>
 <div class="panes">
@@ -42,10 +42,10 @@
 <p id="f-say">Reading the folder on the server…</p>
 <div id="f-body" hidden>
 <ul id="f-legend"></ul>
-<p class="small"><span id="f-since"></span> <button id="f-clear" class="link">Clear</button></p>
+<p class="small"><span id="f-since"></span> <button type="button" id="f-clear" class="link">Clear</button></p>
 <h2>Just ran, newest first</h2>
 <ol id="f-trail"></ol>
-<button id="f-long" class="link" hidden></button>
+<button type="button" id="f-long" class="link" hidden></button>
 <p class="small" id="f-steady"></p>
 <h2>The folder on the server</h2>
 <p class="small">Each small square is one function. It fills in when that function runs.</p>
@@ -86,8 +86,8 @@
 </ul>
 </section>
 </main>
-<dialog id="sheet"><div class="sheet-head"><h2 id="sheet-title"></h2><button id="sheet-close" aria-label="Close"></button></div><div id="sheet-body"></div></dialog>
-<dialog id="file-sheet"><div class="sheet-head"><h2 id="file-title"></h2><button id="file-close" aria-label="Close"></button></div><div id="file-body"></div></dialog>
+<dialog id="sheet"><div class="sheet-head"><h2 id="sheet-title"></h2><button type="button" id="sheet-close" aria-label="Close"></button></div><div id="sheet-body"></div></dialog>
+<dialog id="file-sheet"><div class="sheet-head"><h2 id="file-title"></h2><button type="button" id="file-close" aria-label="Close"></button></div><div id="file-body"></div></dialog>
 <script type="module" src="/app.ts"></script>
 </body>
 </html>
