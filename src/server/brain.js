@@ -11,6 +11,7 @@ mkdirSync(config.workspace, { recursive: true });
 export const BRAINS = {
   claude: { name: "Claude", models: config.claude.models },
   local: { name: "Local model", models: config.ollama.models },
+  tiny: { name: "Tiny model", models: config.tiny.models, marks: false }, // too small to use the marks between parts
   echo: { name: "Echo (no model)", models: [] },
 };
 
@@ -34,6 +35,15 @@ export function makeBrain({ brain, model, instructions, watch = () => {}, state 
         return `I heard: ${text}`;
       },
     };
+  if (brain === "tiny")
+    return local(model, instructions, watch, state, {
+      url: config.tiny.url,
+      models: BRAINS.tiny.models,
+      where: config.tiny.ssh ? "the second computer" : "the server",
+      before: tunnel,
+      many: true,
+      options: { num_predict: 80, repeat_penalty: 1.2, num_ctx: 4096 },
+    });
   return brain === "local"
     ? local(model, instructions, watch, state)
     : claude(model, instructions, watch, state);
@@ -185,31 +195,47 @@ function claude(model, instructions, watch, state) {
 const LINE_MS = 20000,
   READ_MS = 30000,
   FIRST_MS = 60000; // how long to wait in line, once loaded, and in all
-function local(model, instructions, watch, state) {
-  const m = BRAINS.local.models.includes(model) ? model : BRAINS.local.models[0];
+function local(
+  model,
+  instructions,
+  watch,
+  state,
+  {
+    url = config.ollama.url,
+    models = BRAINS.local.models,
+    where = "the server",
+    before,
+    many,
+    options = {},
+  } = {},
+) {
+  const m = models.includes(model) ? model : models[0];
   const history = [];
   const stop = new AbortController();
   const loaded = async () =>
-    (await (await fetch(`${config.ollama.url}/api/ps`, { signal: stop.signal })).json()).models ??
-    [];
+    (await (await fetch(`${url}/api/ps`, { signal: stop.signal })).json()).models ?? [];
   // Asking a loaded model for another context size makes Ollama reload it, after every other job on it ends.
   const chat = async (body, signal = stop.signal) => {
     const size = (await loaded()).find((x) => x.name === m)?.context_length ?? 8192;
-    return fetch(`${config.ollama.url}/api/chat`, {
+    return fetch(`${url}/api/chat`, {
       method: "POST",
       signal,
       body: JSON.stringify({
         model: m,
         keep_alive: "5m",
         think: false,
-        options: { num_ctx: size },
+        options: { num_ctx: size, ...options },
         ...body,
       }),
     });
   };
   // Load it early, but only into an empty seat: a request that waits holds up everyone else's.
-  loaded()
-    .then((all) => all.length || chat({ stream: false, messages: [] }).then((r) => r.arrayBuffer()))
+  Promise.resolve(before?.())
+    .then(loaded)
+    .then(
+      (all) =>
+        (all.length && !many) || chat({ stream: false, messages: [] }).then((r) => r.arrayBuffer()),
+    )
     .catch(() => {});
   // Until the first word, ask Ollama once a second what it has loaded, and give up rather than wait forever.
   function watchLine(give) {
@@ -233,7 +259,7 @@ function local(model, instructions, watch, state) {
           detail:
             "The model is loaded, but no words yet. It is reading, or sharing with other jobs.",
         });
-      } else if (other) {
+      } else if (other && !many) {
         lineFrom ??= Date.now();
         state({
           phase: "line",
@@ -260,7 +286,7 @@ function local(model, instructions, watch, state) {
     };
   }
   return {
-    label: `${m} in Ollama on the server`,
+    label: `${m} in Ollama on ${where}`,
     context: history,
     async reply(text, delta = () => {}) {
       const messages = [
@@ -281,6 +307,7 @@ function local(model, instructions, watch, state) {
         mine.abort();
       });
       try {
+        await before?.();
         const response = await chat(
           { stream: true, messages },
           AbortSignal.any([stop.signal, mine.signal]),
@@ -324,3 +351,48 @@ function local(model, instructions, watch, state) {
     },
   };
 }
+
+// The tiny model can live on a second computer whose Ollama listens only there: an SSH tunnel brings it here, one for the whole page.
+let pipe;
+const tinyUp = () =>
+  fetch(`${config.tiny.url}/api/version`, { signal: AbortSignal.timeout(2000) }).then(
+    (r) => r.ok,
+    () => false,
+  );
+async function tunnel() {
+  if (!config.tiny.ssh || (await tinyUp())) return;
+  if (!pipe) {
+    const { port } = new URL(config.tiny.url);
+    pipe = spawn(
+      "ssh",
+      [
+        "-N",
+        "-o",
+        "BatchMode=yes",
+        "-o",
+        "ConnectTimeout=8",
+        "-o",
+        "ExitOnForwardFailure=yes",
+        "-o",
+        "ServerAliveInterval=15",
+        "-L",
+        `127.0.0.1:${port}:127.0.0.1:${port}`,
+        config.tiny.ssh,
+      ],
+      { stdio: "ignore" },
+    );
+    const mine = pipe;
+    for (const gone of ["exit", "error"])
+      mine.on(gone, () => {
+        if (pipe === mine) pipe = undefined;
+      });
+  }
+  for (let i = 0; i < 20; i++) {
+    if (await tinyUp()) return;
+    await new Promise((r) => setTimeout(r, 300));
+  }
+  throw new Error(
+    "The second computer's model server didn't answer. Check that Ollama is running there.",
+  );
+}
+process.on("exit", () => pipe?.kill());

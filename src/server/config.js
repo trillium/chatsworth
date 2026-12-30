@@ -19,5 +19,6 @@ export const config = {
   workspace: resolve(DATA, "brain"),
   claude: { command: "claude", models: ["sonnet", "opus", "haiku"], ...given.claude },
   ollama: { url: "http://127.0.0.1:11434", models: ["qwen3-coder:30b"], ...given.ollama },
+  tiny: { url: "http://127.0.0.1:11434", models: ["qwen2.5:0.5b"], ...given.tiny },
   notes: resolve(process.env.CHATSWORTH_NOTES ?? resolve(DATA, "notes.jsonl")),
 };

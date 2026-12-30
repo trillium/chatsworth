@@ -18,6 +18,7 @@ const VOICES = {
 const WHERE = {
   claude: "Claude, by way of Claude Code on the server.",
   local: "A local model on the server.",
+  tiny: "A tiny model. Quick, but often wrong.",
   strict: "Nobody. The page matches your words against its list of commands.",
   echo: "Nobody. It repeats you.",
 };

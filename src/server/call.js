@@ -40,6 +40,8 @@ export function call(browser, speech) {
   let noting,
     saved,
     recent = []; // noting: a note still being said; saved: the last one; recent: what was just said, and what came of it
+  let asked = "",
+    marks = true; // marks: this brain puts %#%# between parts; otherwise each sentence is one
   const lately = []; // what the voice said lately, to know its echo
   const queue = [];
   const send = (m) => browser.readyState === 1 && browser.send(JSON.stringify(m));
@@ -283,6 +285,8 @@ export function call(browser, speech) {
       send({ t: "state", u: mine.turn.u, phase: p.phase, detail: p.detail, words: p.words });
     };
     let mine;
+    marks = BRAINS[choice.brain]?.marks !== false;
+    instructions = marks ? `${asked}\n\n${FORMAT}` : asked;
     brain = mine = makeBrain({ ...choice, instructions, watch, state });
     mode();
   }
@@ -419,6 +423,11 @@ export function call(browser, speech) {
       useBrain({ brain: "local", model: BRAINS.local.models[0] });
       return tell(turn, "A local model is thinking now.");
     }
+    if (command.id === "tiny") {
+      strict = false;
+      useBrain({ brain: "tiny", model: BRAINS.tiny.models[0] });
+      return tell(turn, "The tiny model is thinking now.");
+    }
     if (command.id === "claude") {
       const back = strict && choice.brain === "claude";
       strict = false;
@@ -500,7 +509,9 @@ export function call(browser, speech) {
           reading;
         // Speaks the first part as soon as it is whole, while the rest is still being written.
         const hear = (text, ended) => {
-          const pieces = text.split(BREAK).map((p) => p.trim());
+          const pieces = (marks ? text.split(BREAK) : text.split(/(?<=[^\d\s][.!?])\s+/)).map((p) =>
+            p.trim(),
+          );
           const done = (ended ? pieces : pieces.slice(0, -1)).filter(Boolean);
           if (!done.length || mine !== brain || (!reading && (queue.length || dropping === turn)))
             return;
@@ -604,7 +615,7 @@ export function call(browser, speech) {
         tell(
           turn,
           error.busy
-            ? "The local model is busy with other work. Say switch to Claude to keep talking."
+            ? "That model is busy with other work. Say switch to Claude to keep talking."
             : "That did not finish. Something went wrong on my side.",
         );
       }
@@ -717,7 +728,7 @@ export function call(browser, speech) {
 
   async function start(m) {
     if (session || brain) return;
-    instructions = `${String(m.instructions ?? "").slice(0, 4000)}\n\n${FORMAT}`;
+    asked = String(m.instructions ?? "").slice(0, 4000);
     turns = 0;
     const from = Date.now();
     try {

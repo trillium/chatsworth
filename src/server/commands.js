@@ -36,6 +36,11 @@ export const COMMANDS = [
     does: "Puts a local model in the brain's place, with an empty chat.",
   },
   {
+    id: "tiny",
+    say: ["switch to tiny", "use tiny", "use the tiny model"],
+    does: "Puts the tiny model in the brain's place, with an empty chat.",
+  },
+  {
     id: "claude",
     say: ["switch to claude", "use claude"],
     does: "Lets Claude answer. From Deterministic, it picks up the chat you left, if there is one.",
