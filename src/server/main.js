@@ -36,10 +36,12 @@ function handle(request, response) {
   if (path === "/brains.json") return json(response, BRAINS);
   if (path === "/notes.json") return json(response, { kinds: KINDS, notes: readNotes() });
   if (path === "/commands.json") return json(response, COMMANDS);
+  if (globalThis.codemap?.answer(path, request, response)) return; // the code map, when it is switched on
   const page = PAGES[path];
   if (!page) return response.writeHead(404).end("Not found");
   response.writeHead(200, { "content-type": page[1], "cache-control": "no-store" });
-  response.end(readFileSync(new URL(`../web/${page[0]}`, import.meta.url)));
+  const body = readFileSync(new URL(`../web/${page[0]}`, import.meta.url));
+  response.end(globalThis.codemap?.page(page[0], body) ?? body);
 }
 
 const sockets = new WebSocketServer({ noServer: true, maxPayload: 65536 });

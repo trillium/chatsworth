@@ -6,3 +6,5 @@
 //   programs  Node's own notices when it starts a program or makes a request (programs.js)
 import "./core.js";
 import "./programs.js";
+import * as serve from "./serve.js";
+globalThis.codemap = serve;
