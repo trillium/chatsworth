@@ -6,7 +6,7 @@
   "license": "MIT",
   "type": "module",
   "scripts": {
-    "start": "node src/server/main.ts",
+    "start": "bun src/server/main.ts",
     "format": "biome check --write .",
     "start:map": "node --disable-warning=ExperimentalWarning --import ./src/codemap/node.js src/server/main.ts",
     "test:calls": "node e2e/calls.js",
@@ -19,9 +19,12 @@
   },
   "devDependencies": {
     "@biomejs/biome": "^2.5.0",
-    "@types/node": "^24.0.0",
+    "@types/bun": "^1.4.0",
     "@types/ws": "^8.18.0",
     "playwright": "^1.59.0",
     "typescript": "^5.9.3"
+  },
+  "engines": {
+    "bun": ">=1.4"
   }
 }
