@@ -1,5 +1,5 @@
 // Whole calls with no browser: speaks to the server and checks what comes back.
-// bun e2e/calls.ts [echo] [parts] [strict] [notes] [tiny]
+// bun e2e/calls.ts [echo] [parts] [strict] [notes] [tools] [tiny]
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import WebSocket from "ws";
@@ -71,6 +71,7 @@ async function dial(url: string, brain: Answerer, model?: string) {
     say: (name: string) => {
       queue = Buffer.concat([queue, soundOf(name)]);
     },
+    send,
     tap: (i: number) => send({ t: "go", i }),
     pause: (seconds: number) => new Promise((resolve) => setTimeout(resolve, seconds * 1000)),
     seconds: () => sound / 48000,
@@ -132,10 +133,18 @@ const CALLS: Record<string, (server: Server) => Promise<void>> = {
     assert.equal(call.seconds(), 0);
     call.say("claude");
     await call.until("Claude", (m) => m.t === "brain" && m.brain === "claude");
+    const { misses } = await (await fetch(`${url}misses.json`)).json();
+    assert.equal(misses[0].kind, "not a command");
+    assert.match(misses[0].heard, /cat/i);
+    assert.match(misses[0].next[0].said, /switch to claude/i);
+    const clip = await fetch(`${url}misses/${misses[0].id}.wav`);
+    assert.ok((await clip.arrayBuffer()).byteLength > 32000);
     await call.packet("played");
     await call.pause(4);
     call.say("strict");
     await call.until("Deterministic", (m) => m.t === "brain" && m.brain === "strict");
+    call.send({ t: "strict", on: false, brain: "claude" });
+    await call.until("Claude again", (m) => m.t === "brain" && m.brain === "claude");
     call.hangUp();
   },
   async notes({ url, notes }) {
@@ -160,6 +169,28 @@ const CALLS: Record<string, (server: Server) => Promise<void>> = {
     assert.equal(read().at(-1).of, saved.id);
     const listed = await (await fetch(`${url}notes.json`)).json();
     assert.equal(listed.notes.at(-1).status, "taken back");
+    call.hangUp();
+  },
+  async tools({ url }) {
+    const call = await dial(url, "strict");
+    const reads = (i: number, text: RegExp) => (m: ToPage) =>
+      m.t === "parts" && m.at === i && text.test(m.parts[i]);
+    call.say("tasks");
+    assert.match((await call.packet("looked")).text ?? "", /^2 tasks are open\. 1: Water/);
+    await call.until("the first task", reads(0, /Water the plants/));
+    await call.packet("played");
+    await call.pause(6);
+    call.say("next");
+    await call.until("the second task", reads(1, /library books/));
+    await call.packet("played");
+    await call.pause(4);
+    call.say("inside");
+    await call.until("its text", reads(0, /due on Friday/));
+    await call.packet("played");
+    await call.pause(5);
+    call.say("list");
+    await call.until("the list again", reads(1, /library books/));
+    assert.ok(!call.seen.some((m) => m.t === "sent"));
     call.hangUp();
   },
   async tiny({ url }) {

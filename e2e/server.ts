@@ -1,4 +1,4 @@
-// Starts the page on a port of its own, with a throwaway notes file.
+// Starts the page on a port of its own, with throwaway files for notes and misses.
 import { spawn } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -11,14 +11,22 @@ const MAP = ["--preload", "./src/codemap/start.ts"];
 
 export type Server = Awaited<ReturnType<typeof startServer>>;
 
-// The settings, with a stand-in for the click detector. It keeps to a fixed plan of sounds.
-function withDetector(folder: string) {
+// Your settings, with stand-ins for a program of your own and, if asked, for the click detector.
+function standIns(folder: string, detector: boolean) {
   const file = resolve(ROOT, process.env.CHATSWORTH_CONFIG ?? "chatsworth.config.json");
   const settings = existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) : {};
   const own = join(folder, "config.json");
-  const clicks = { command: [process.execPath, join(ROOT, "e2e/detector.ts")] };
-  writeFileSync(own, JSON.stringify({ ...settings, clicks }));
-  return { CHATSWORTH_CONFIG: own };
+  const run = (name: string) => [process.execPath, join(ROOT, "e2e", name)];
+  const tasks = {
+    say: ["read my tasks"],
+    does: "Reads two made-up tasks.",
+    command: run("tasks.ts"),
+    reads: "list",
+    start: "tasks are open",
+  };
+  const clicks = detector ? { command: run("detector.ts") } : {};
+  writeFileSync(own, JSON.stringify({ ...settings, keepMisses: true, tools: [tasks], clicks }));
+  return own;
 }
 
 export async function startServer({ map = false, detector = false } = {}) {
@@ -28,9 +36,10 @@ export async function startServer({ map = false, detector = false } = {}) {
     cwd: ROOT,
     env: {
       ...process.env,
-      ...(detector ? withDetector(folder) : {}),
+      CHATSWORTH_CONFIG: standIns(folder, detector),
       CHATSWORTH_PORT: PORT,
       CHATSWORTH_NOTES: notes,
+      CHATSWORTH_MISSES: join(folder, "misses"),
     },
     stdio: ["ignore", "pipe", "inherit"],
   });

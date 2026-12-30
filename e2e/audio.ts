@@ -22,6 +22,9 @@ const PHRASES: Record<string, string> = {
   more: "And the text too.",
   scratch: "Scratch that.",
   end: "End the call.",
+  tasks: "Read my tasks.",
+  inside: "Tell me more.",
+  list: "Back to the list.",
 };
 
 const silence = (seconds: number) => Buffer.alloc(RATE * 2 * seconds);

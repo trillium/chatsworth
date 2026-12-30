@@ -58,6 +58,7 @@ const TESTS: Record<string, (server: Server) => Promise<void>> = {
       await page.waitForSelector(".packet.played");
       assert.match(await page.innerText("#side-flow .said"), /cat/i);
       await page.waitForFunction(() => /first sound back/.test(document.body.innerText));
+      assert.match(await page.inputValue("#c-draft"), /cat/i);
       await page.screenshot({ path: shot(`${name}-flow`) });
       await page.click(".packet.brain");
       assert.match(await page.innerText("#sheet"), /Done by\s+Echo/);
@@ -70,6 +71,12 @@ const TESTS: Record<string, (server: Server) => Promise<void>> = {
       await page.click("button[data-tab=setup]");
       assert.match(await page.innerText("#commands"), /go next/);
       await page.screenshot({ path: shot(`${name}-setup`), fullPage: true });
+      await page.click("#to-strict");
+      await page.waitForSelector("#to-strict[aria-pressed=true]");
+      assert.equal(await page.inputValue("#brain"), "strict");
+      await page.click("#to-brain");
+      await page.waitForSelector("#to-brain[aria-pressed=true]");
+      assert.equal(await page.inputValue("#brain"), "echo");
       await page.click("#go");
       assert.equal(await page.textContent("#status"), "Not in a call.");
       await close();
@@ -92,6 +99,16 @@ const TESTS: Record<string, (server: Server) => Promise<void>> = {
     assert.equal(await page.evaluate(() => globalThis.tones), 2);
     assert.equal(await page.locator(".packet.sent").count(), 0);
     await page.screenshot({ path: shot("phone-strict") });
+    await page.click("#sheet-close");
+    await page.click("#go"); // the end of a call saves what was still waiting
+    await page.waitForTimeout(500);
+    await page.click("button[data-tab=sounds]");
+    await page.click("#s-misses summary");
+    assert.match(await page.innerText("#s-misses"), /cat.*No command matched/is);
+    const clip = page.waitForResponse(/misses.*wav/);
+    await page.click("#s-misses button");
+    assert.equal((await clip).status(), 200);
+    await page.screenshot({ path: shot("phone-misses"), fullPage: true });
     await close();
   },
   async notes({ url }) {
