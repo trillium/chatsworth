@@ -4,6 +4,7 @@ import WebSocket from "ws";
 import { openLocalVoice } from "../speech/voice.ts";
 import { meaningful } from "../speech/words.ts";
 import { BRAINS, makeBrain } from "./brain.js";
+import { loadBetween, watchLoad } from "./load.js";
 
 const s1 = (ms) => `${(ms / 1000).toFixed(1)} s`;
 
@@ -15,7 +16,8 @@ export function call(browser, speech) {
     turns = 0,
     running = false,
     handled = false,
-    speaking;
+    speaking,
+    unwatch;
   let utterances = 0,
     utter,
     silence = 800; // utter: what is being said now
@@ -25,9 +27,18 @@ export function call(browser, speech) {
   const note = (text, kind = "note") => send({ t: "note", kind, text });
 
   function packet(turn, stage, p) {
+    turn.ran ??= {};
+    if (p.from && p.to) turn.ran[stage] = [p.from, p.to];
     send({ t: "packet", u: turn.u, stage, ...p });
   }
   const newUtterance = (start = Date.now()) => ({ u: ++utterances, start });
+  const loads = (turn) =>
+    setTimeout(() => {
+      const found = {};
+      for (const [stage, [from, to]] of Object.entries(turn.ran ?? {}))
+        found[stage] = loadBetween(from, to);
+      send({ t: "loads", u: turn.u, found });
+    }, 700);
 
   function heardFinal(text, ms) {
     utter ??= newUtterance();
@@ -93,6 +104,7 @@ export function call(browser, speech) {
       ms: mouth.audio,
       facts: [["Lasts", s1(mouth.audio)]],
     });
+    loads(turn);
   }
 
   const open = (url, headers) => {
@@ -244,7 +256,10 @@ export function call(browser, speech) {
           facts: newer ? [["Read out", "No, you had moved on"]] : [],
         });
         send({ t: "reply", n, reply, first, whole: turn.brainMs, newer });
-        if (newer) continue;
+        if (newer) {
+          loads(turn);
+          continue;
+        }
         speaking = { n, at: Date.now() };
         mouth = { turn, at: Date.now(), made: 0, audio: 0, sentences: 0, keep: true };
         session?.sendResult(id, reply, true);
@@ -301,6 +316,7 @@ export function call(browser, speech) {
     brain?.close();
     session = brain = mouth = utter = undefined;
     queue.length = 0;
+    unwatch?.();
     send({ t: "ended" });
   }
 
@@ -310,6 +326,7 @@ export function call(browser, speech) {
     turns = 0;
     const from = Date.now();
     try {
+      unwatch = watchLoad((now) => send({ t: "load", now }));
       note(
         "Starting speech to text and text to speech on the server. The first start takes up to half a minute.",
       );
