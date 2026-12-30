@@ -1,29 +1,32 @@
 // Whole calls with no browser: speaks to the server and checks what comes back.
-// node e2e/calls.js [echo] [parts] [strict] [notes] [tiny]
+// bun e2e/calls.ts [echo] [parts] [strict] [notes] [tiny]
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import WebSocket from "ws";
-import { makeAudio, wavOf } from "./audio.js";
-import { startServer } from "./server.js";
+import type { Answerer, Packet, Stage, ToPage, ToServer } from "../src/shared/messages.ts";
+import { makeAudio, wavOf } from "./audio.ts";
+import { type Server, startServer } from "./server.ts";
 
 const PIECE = 3200; // a tenth of a second
-const soundOf = (name) => readFileSync(wavOf(name)).subarray(44);
+const soundOf = (name: string) => readFileSync(wavOf(name)).subarray(44);
 
-const told = (seen) =>
+const isPacket = (m: ToPage): m is Packet => m.t === "packet" && !m.live;
+const told = (seen: ToPage[]) =>
   seen
-    .filter((m) => m.t === "packet" && !m.live)
+    .filter(isPacket)
     .slice(-5)
     .map((m) => `${m.title}: ${m.text ?? ""}`)
     .join(" | ");
 
-async function dial(url, brain, model) {
+async function dial(url: string, brain: Answerer, model?: string) {
   const socket = new WebSocket(`${url.replace(/^http/, "ws")}call`);
-  const seen = [];
-  const waiting = new Set();
-  let queue = Buffer.alloc(0);
+  const seen: ToPage[] = [];
+  const waiting = new Set<() => void>();
+  let queue: Buffer = Buffer.alloc(0);
   let sound = 0;
   let from = 0;
-  socket.on("message", (data, binary) => {
+  const send = (m: ToServer) => socket.send(JSON.stringify(m));
+  socket.on("message", (data: Buffer, binary) => {
     if (binary) {
       sound += data.length;
       return;
@@ -32,8 +35,8 @@ async function dial(url, brain, model) {
     for (const look of waiting) look();
   });
   // The next message that fits, after the last one asked for.
-  const until = (what, fits, seconds = 40) =>
-    new Promise((resolve, reject) => {
+  const until = (what: string, fits: (m: ToPage) => boolean, seconds = 40) =>
+    new Promise<ToPage>((resolve, reject) => {
       const late = () => reject(new Error(`no ${what}, after ${told(seen)}`));
       const timer = setTimeout(late, seconds * 1000);
       const look = () => {
@@ -47,12 +50,12 @@ async function dial(url, brain, model) {
       waiting.add(look);
       look();
     });
-  await new Promise((resolve, reject) => {
+  await new Promise<void>((resolve, reject) => {
     socket.once("open", resolve);
     socket.once("error", reject);
   });
   const instructions = "You are on a voice call. Answer in short spoken sentences.";
-  socket.send(JSON.stringify({ t: "start", brain, model, instructions }));
+  send({ t: "start", brain, model, instructions });
   await until("ready", (m) => m.t === "ready", 120);
   const feed = setInterval(() => {
     const piece = Buffer.alloc(PIECE);
@@ -63,13 +66,13 @@ async function dial(url, brain, model) {
   return {
     seen,
     until,
-    packet: (stage, seconds) =>
-      until(stage, (m) => m.t === "packet" && m.stage === stage && !m.live, seconds),
-    say: (name) => {
+    packet: async (stage: Stage, seconds?: number) =>
+      (await until(stage, (m) => isPacket(m) && m.stage === stage, seconds)) as Packet,
+    say: (name: string) => {
       queue = Buffer.concat([queue, soundOf(name)]);
     },
-    tap: (i) => socket.send(JSON.stringify({ t: "go", i })),
-    pause: (seconds) => new Promise((resolve) => setTimeout(resolve, seconds * 1000)),
+    tap: (i: number) => send({ t: "go", i }),
+    pause: (seconds: number) => new Promise((resolve) => setTimeout(resolve, seconds * 1000)),
     seconds: () => sound / 48000,
     hangUp: () => {
       clearInterval(feed);
@@ -78,14 +81,14 @@ async function dial(url, brain, model) {
   };
 }
 
-const CALLS = {
+const CALLS: Record<string, (server: Server) => Promise<void>> = {
   async echo({ url }) {
     const call = await dial(url, "echo");
     call.say("question");
-    assert.match((await call.packet("words")).text, /cat/i);
-    assert.match((await call.packet("reply")).text, /^I heard: .*cat/i);
+    assert.match((await call.packet("words")).text ?? "", /cat/i);
+    assert.match((await call.packet("reply")).text ?? "", /^I heard: .*cat/i);
     await call.packet("played");
-    assert.ok(call.seen.find((m) => m.t === "total").ms > 0);
+    assert.ok(call.seen.some((m) => m.t === "total" && m.ms > 0));
     assert.ok(call.seconds() > 1);
     await call.until("load", (m) => m.t === "loads");
     call.say("repeat");
@@ -102,10 +105,10 @@ const CALLS = {
   },
   async parts({ url }) {
     const call = await dial(url, "claude", "haiku");
-    const at = (i) => (m) => m.t === "parts" && m.at === i;
+    const at = (i: number) => (m: ToPage) => m.t === "parts" && m.at === i;
     call.say("long");
     await call.packet("reply", 60);
-    const { parts } = call.seen.findLast((m) => m.t === "parts");
+    const parts = call.seen.filter((m) => m.t === "parts").at(-1)?.parts ?? [];
     assert.ok(parts.length > 1);
     assert.ok(!parts.join().includes("%#"));
     await call.pause(8);
@@ -179,7 +182,7 @@ for (const name of process.argv[2] ? process.argv.slice(2) : Object.keys(CALLS))
     console.log(`ok      ${name}`);
   } catch (error) {
     failed++;
-    console.log(`failed  ${name}: ${error.message}`);
+    console.log(`failed  ${name}: ${error instanceof Error ? error.message : error}`);
   }
 }
 server.stop();

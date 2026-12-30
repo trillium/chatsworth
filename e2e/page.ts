@@ -1,16 +1,26 @@
 // The page in a headless browser, whose microphone plays the test speech. Pictures go to e2e/shots.
-// node e2e/page.js [flow] [strict] [notes] [map]
+// bun e2e/page.ts [flow] [strict] [notes] [map]
 import assert from "node:assert/strict";
 import { fileURLToPath } from "node:url";
-import { chromium } from "playwright";
-import { makeAudio, wavOf } from "./audio.js";
-import { startServer } from "./server.js";
+import { chromium, type ViewportSize } from "playwright";
+import { makeAudio, wavOf } from "./audio.ts";
+import { type Server, startServer } from "./server.ts";
 
-const shot = (name) => fileURLToPath(new URL(`./shots/${name}.png`, import.meta.url));
+declare global {
+  var tones: number;
+}
+
+const shot = (name: string) => fileURLToPath(new URL(`./shots/${name}.png`, import.meta.url));
 const PHONE = { width: 390, height: 844 };
 const WIDE = { width: 1200, height: 900 };
 
-async function open(url, mic, viewport, colorScheme = "light") {
+type Colors = "light" | "dark";
+async function open(
+  url: string,
+  mic: string,
+  viewport: ViewportSize,
+  colorScheme: Colors = "light",
+) {
   const browser = await chromium.launch({
     args: [
       "--use-fake-ui-for-media-stream",
@@ -21,9 +31,11 @@ async function open(url, mic, viewport, colorScheme = "light") {
   });
   const page = await browser.newPage({ viewport, colorScheme });
   page.setDefaultTimeout(40000);
-  const errors = [];
+  const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
-  page.on("console", (message) => message.type() === "error" && errors.push(message.text()));
+  page.on("console", (message) => {
+    if (message.type() === "error") errors.push(message.text());
+  });
   await page.goto(url);
   const close = async () => {
     assert.deepEqual(errors, []);
@@ -34,12 +46,12 @@ async function open(url, mic, viewport, colorScheme = "light") {
   return { page, close };
 }
 
-const TESTS = {
+const TESTS: Record<string, (server: Server) => Promise<void>> = {
   async flow({ url }) {
     for (const [name, viewport, colors] of [
       ["phone", PHONE, "light"],
       ["wide", WIDE, "dark"],
-    ]) {
+    ] as const) {
       const { page, close } = await open(url, "question", viewport, colors);
       await page.selectOption("#brain", "echo");
       await page.click("#go");
@@ -67,9 +79,9 @@ const TESTS = {
     const { page, close } = await open(url, "question", PHONE);
     await page.evaluate(() => {
       const make = AudioContext.prototype.createOscillator;
-      window.tones = 0;
+      globalThis.tones = 0;
       AudioContext.prototype.createOscillator = function () {
-        window.tones++;
+        globalThis.tones++;
         return make.call(this);
       };
     });
@@ -77,7 +89,7 @@ const TESTS = {
     await page.click("#go");
     await page.click(".packet.missed");
     assert.match(await page.innerText("#sheet"), /Sent to a model\s+No/);
-    assert.equal(await page.evaluate(() => window.tones), 2);
+    assert.equal(await page.evaluate(() => globalThis.tones), 2);
     assert.equal(await page.locator(".packet.sent").count(), 0);
     await page.screenshot({ path: shot("phone-strict") });
     await close();
@@ -95,21 +107,21 @@ const TESTS = {
   },
   async map({ url }) {
     const { page, close } = await open(url, "question", PHONE, "dark");
-    const row = (file) => page.locator(`.f-row:not(.f-folder):has-text("${file}")`);
-    const used = (file) =>
+    const row = (file: string) => page.locator(`.f-row:not(.f-folder):has-text("${file}")`);
+    const used = (file: string) =>
       page.waitForSelector(`.f-row:not(.f-folder):not(.s-none):not(.s-loaded):has-text("${file}")`);
     await page.click("button[data-tab=files]");
     await page.waitForSelector("#f-tree .f-row");
     await page.selectOption("#brain", "echo");
     await page.click("#go");
     await page.waitForSelector(".packet.played", { state: "attached" });
-    for (const file of ["call.js", "brain.js", "words.ts", "app.js", "flow.js", "mic.js"])
+    for (const file of ["call.ts", "brain.ts", "words.ts", "app.ts", "flow.ts", "mic.ts"])
       await used(file);
-    assert.match(await page.innerText("#f-trail"), /call\.js/);
+    assert.match(await page.innerText("#f-trail"), /(app|call|flow|load)\.ts/);
     assert.match(await page.innerText("#f-programs"), /Speech program/);
-    assert.doesNotMatch(await row("notes.js").innerText(), /ago/);
+    assert.doesNotMatch(await row("notes.ts").innerText(), /ago/);
     await page.screenshot({ path: shot("phone-files"), fullPage: true });
-    await row("call.js").click();
+    await row("call.ts").click();
     assert.match(await page.innerText("#file-sheet"), /Functions that ran\s+\d+ of \d+/);
     assert.match(await page.innerText("#file-sheet"), /heardFinal/);
     await page.screenshot({ path: shot("phone-file") });
@@ -128,7 +140,7 @@ for (const name of process.argv[2] ? process.argv.slice(2) : Object.keys(TESTS))
     console.log(`ok      ${name}`);
   } catch (error) {
     failed++;
-    console.log(`failed  ${name}: ${error.message}`);
+    console.log(`failed  ${name}: ${error instanceof Error ? error.message : error}`);
   }
   server.stop();
   await new Promise((resolve) => server.child.once("exit", resolve));

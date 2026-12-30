@@ -9,6 +9,8 @@ const ROOT = fileURLToPath(new URL("..", import.meta.url));
 const PORT = process.env.CHATSWORTH_PORT ?? "4410";
 const MAP = ["--preload", "./src/codemap/start.ts"];
 
+export type Server = Awaited<ReturnType<typeof startServer>>;
+
 export async function startServer({ map = false } = {}) {
   const notes = join(mkdtempSync(join(tmpdir(), "chatsworth-")), "notes.jsonl");
   const child = spawn(process.execPath, [...(map ? MAP : []), "src/server/main.ts"], {
@@ -17,13 +19,13 @@ export async function startServer({ map = false } = {}) {
     stdio: ["ignore", "pipe", "inherit"],
   });
   let said = "";
-  await new Promise((resolve, reject) => {
+  await new Promise<void>((resolve, reject) => {
     child.once("exit", (code) => reject(new Error(`the server ended with code ${code}`)));
     child.stdout.on("data", (data) => {
       said += data;
       if (said.includes("listening")) resolve();
     });
   });
-  const url = said.match(/open (\S+)/)[1];
+  const url = said.match(/open (\S+)/)?.[1] ?? "";
   return { url, notes, child, stop: () => child.kill() };
 }

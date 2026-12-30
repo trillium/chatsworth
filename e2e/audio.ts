@@ -8,7 +8,7 @@ import { downsampler } from "../src/speech/words.ts";
 
 const RATE = 16000;
 const FOLDER = fileURLToPath(new URL("./audio/", import.meta.url));
-const PHRASES = {
+const PHRASES: Record<string, string> = {
   question: "What is a good name for a small gray cat?",
   long: "Tell me three facts about the moon, one after the other.",
   next: "Go next.",
@@ -24,7 +24,7 @@ const PHRASES = {
 };
 
 // 16-bit mono sound with the 44-byte header that makes it a WAV file.
-function wav(pcm) {
+function wav(pcm: Buffer) {
   const head = Buffer.alloc(44);
   head.write("RIFF", 0);
   head.writeUInt32LE(36 + pcm.length, 4);
@@ -40,13 +40,13 @@ function wav(pcm) {
   head.writeUInt32LE(pcm.length, 40);
   return Buffer.concat([head, pcm]);
 }
-const silence = (seconds) => Buffer.alloc(RATE * 2 * seconds);
+const silence = (seconds: number) => Buffer.alloc(RATE * 2 * seconds);
 
-function speak(socket, id, text) {
-  return new Promise((resolve, reject) => {
-    const pieces = [];
-    let resample;
-    const heard = (data, binary) => {
+function speak(socket: WebSocket, id: string, text: string) {
+  return new Promise<Buffer>((resolve, reject) => {
+    const pieces: Buffer[] = [];
+    let resample = (pcm: Buffer) => pcm;
+    const heard = (data: Buffer, binary: boolean) => {
       if (binary) return pieces.push(resample(data.subarray(1 + data[0])));
       const message = JSON.parse(String(data));
       if (message.type === "start") resample = downsampler(message.sampleRate, RATE);
@@ -60,7 +60,7 @@ function speak(socket, id, text) {
   });
 }
 
-export const wavOf = (name) => `${FOLDER}${name}.wav`;
+export const wavOf = (name: string) => `${FOLDER}${name}.wav`;
 
 export async function makeAudio() {
   const missing = Object.entries(PHRASES).filter(([name]) => !existsSync(wavOf(name)));

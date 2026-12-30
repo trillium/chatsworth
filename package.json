@@ -9,8 +9,8 @@
     "start": "bun src/server/main.ts",
     "format": "biome check --write .",
     "start:map": "bun --preload ./src/codemap/start.ts src/server/main.ts",
-    "test:calls": "bun e2e/calls.js",
-    "test:page": "bun e2e/page.js",
+    "test:calls": "bun e2e/calls.ts",
+    "test:page": "bun e2e/page.ts",
     "type-check": "tsc --noEmit",
     "test": "bun test test"
   },
