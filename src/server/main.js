@@ -8,7 +8,7 @@ import { BRAINS } from "./brain.js";
 import { call } from "./call.js";
 import { COMMANDS } from "./commands.ts";
 import { config } from "./config.ts";
-import { KINDS, readNotes } from "./notes.js";
+import { KINDS, readNotes } from "./notes.ts";
 
 const JS = "text/javascript; charset=utf-8";
 const PAGES = {

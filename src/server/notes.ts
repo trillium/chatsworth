@@ -1,13 +1,15 @@
 // Spoken notes for whoever works on this page: suggestions, expectations and complaints, one JSON object per line.
+
+import { randomUUID } from "node:crypto";
 import { appendFileSync, existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname } from "node:path";
-import { randomUUID } from "node:crypto";
+import type { Note, NoteKind, NoteList } from "../shared/messages.ts";
 import { config } from "./config.ts";
 
 const FILE = config.notes;
 
 // A note starts with one of these. The first word decides the kind; the rest is kept exactly as heard.
-export const KINDS = [
+export const KINDS: NoteList["kinds"] = [
   {
     type: "suggestion",
     say: ["suggestion", "i suggest", "suggest", "feature request"],
@@ -43,7 +45,8 @@ const words = KINDS.flatMap((k) => k.say.map((say) => ({ type: k.type, say }))).
   (a, b) => b.say.length - a.say.length,
 );
 
-export function noteFor(said) {
+export type NoteStart = { type: NoteKind; word: string; text: string };
+export function noteFor(said: string): NoteStart | undefined {
   const text = said.trim().replace(/[’‘]/g, "'");
   for (const { type, say } of words) {
     const m = text.match(new RegExp(`^${LEAD}${say}\\b[\\s,.:;!-]*`, "i"));
@@ -51,15 +54,22 @@ export function noteFor(said) {
   }
 }
 
-const append = (o) => {
+type TakenBack = { id: string; at: string; type: "taken back"; of: string };
+
+const append = <T>(o: T): T => {
   mkdirSync(dirname(FILE), { recursive: true });
   appendFileSync(FILE, `${JSON.stringify(o)}\n`);
   return o;
 };
-export const saveNote = (note) =>
-  append({ id: randomUUID().slice(0, 8), at: new Date().toISOString(), status: "new", ...note });
-export const takeBack = (id) =>
-  append({
+export const saveNote = (note: Omit<Note, "id" | "at" | "status">) =>
+  append<Note>({
+    id: randomUUID().slice(0, 8),
+    at: new Date().toISOString(),
+    status: "new",
+    ...note,
+  });
+export const takeBack = (id: string) =>
+  append<TakenBack>({
     id: randomUUID().slice(0, 8),
     at: new Date().toISOString(),
     type: "taken back",
@@ -67,9 +77,9 @@ export const takeBack = (id) =>
   });
 
 // Every note, oldest first; one that was taken back says so.
-export function readNotes() {
+export function readNotes(): Note[] {
   if (!existsSync(FILE)) return [];
-  const all = readFileSync(FILE, "utf8")
+  const all: (Note | TakenBack)[] = readFileSync(FILE, "utf8")
     .split("\n")
     .filter(Boolean)
     .flatMap((l) => {
@@ -79,7 +89,7 @@ export function readNotes() {
         return [];
       }
     });
-  const gone = new Set(all.filter((n) => n.type === "taken back").map((n) => n.of));
+  const gone = new Set(all.flatMap((n) => (n.type === "taken back" ? [n.of] : [])));
   return all
     .filter((n) => n.type !== "taken back")
     .map((n) => (gone.has(n.id) ? { ...n, status: "taken back" } : n));
