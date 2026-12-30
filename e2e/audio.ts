@@ -21,7 +21,7 @@ const PHRASES: Record<string, string> = {
   suggestion: "I suggest larger buttons on the page.",
   more: "And the text too.",
   scratch: "Scratch that.",
-  end: "End the call.",
+  end: "Hang up.",
   tasks: "Read my tasks.",
   inside: "Tell me more.",
   list: "Back to the list.",

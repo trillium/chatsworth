@@ -1,9 +1,10 @@
 // The page in a headless browser, whose microphone plays the test speech. Pictures go to e2e/shots.
-// bun e2e/page.ts [flow] [strict] [notes] [buttons] [sounds] [back] [map]
+// bun e2e/page.ts [flow] [strict] [notes] [buttons] [sounds] [joined] [back] [map]
 import assert from "node:assert/strict";
 import { fileURLToPath } from "node:url";
 import { chromium, type ViewportSize } from "playwright";
 import { makeAudio, wavOf } from "./audio.ts";
+import { holdCall } from "./outside.ts";
 import { type Server, startServer } from "./server.ts";
 
 declare global {
@@ -158,6 +159,61 @@ const TESTS: Record<string, (server: Server) => Promise<void>> = {
     assert.match(await page.innerText("#s-trail"), /Tongue click, submitted the draft/);
     await page.screenshot({ path: shot("phone-sounds-tab") });
     await close();
+  },
+  async joined({ url }) {
+    const call = await holdCall(url);
+    call.say("question");
+    const { id } = await call.until("work");
+    call.send({ type: "result", id, text: "Ash is one. Smoke too. Pebble is a third." });
+    await call.until("said");
+    // It opens partway, and shows what already happened.
+    const { page, close } = await open(url, "question", PHONE);
+    await page.addInitScript(() => {
+      // As if this browser had just been cut off from a call of its own, which must not start again now.
+      localStorage.setItem("chatsworth:in-call", String(Date.now()));
+      globalThis.tones = 0;
+      const make = AudioContext.prototype.createBufferSource;
+      AudioContext.prototype.createBufferSource = function () {
+        globalThis.tones++;
+        return make.call(this);
+      };
+      navigator.mediaDevices.getUserMedia = () => {
+        globalThis.tones++;
+        return Promise.reject(new Error("a joined page needs no microphone"));
+      };
+    });
+    await page.reload();
+    await page.waitForFunction(() => /End call/.test(document.body.innerText));
+    await page.waitForSelector(".packet.played");
+    assert.match(await page.innerText("#side-flow .turn .said"), /cat/i);
+    assert.equal(await page.inputValue("#brain"), "mate");
+    assert.equal(await page.innerText("#to-brain"), "First mate");
+    await page.screenshot({ path: shot("phone-joined") });
+    // Its buttons act on the call.
+    await page.click(".parts li:nth-child(2) button");
+    await call.until("said", /Pebble/);
+    await page.click("#to-strict");
+    await page.waitForSelector("#to-strict[aria-pressed=true]");
+    call.say("question");
+    await page.waitForSelector(".packet.missed");
+    await page.click("#to-brain");
+    await page.waitForSelector("#to-brain[aria-pressed=true]");
+    assert.equal(await page.inputValue("#brain"), "mate");
+    await page.click("button[data-tab=setup]");
+    await page.locator("#o-brain").scrollIntoViewIfNeeded();
+    await page.screenshot({ path: shot("phone-joined-setup") });
+    assert.equal(await page.evaluate(() => globalThis.tones), 0);
+    // Closing the page ends nothing, and End call does.
+    await close();
+    await call.pause(1);
+    assert.ok(!call.told.some((m) => m.type === "end"));
+    const again = await open(url, "question", PHONE);
+    await again.page.waitForFunction(() => /End call/.test(document.body.innerText));
+    await again.page.click("#go");
+    await call.until("end");
+    await again.page.waitForFunction(() => /Start call/.test(document.body.innerText));
+    assert.equal(await again.page.inputValue("#brain"), "claude");
+    await again.close();
   },
   async back({ url, stop }) {
     const { page, close } = await open(url, "question", PHONE, "dark");

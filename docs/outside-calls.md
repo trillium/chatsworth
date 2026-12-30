@@ -21,13 +21,13 @@ Sound goes both ways as binary messages, 16-bit mono: 16 kHz from the app, 24 kH
 | `result`     | what came of the `work` with this `id`. `outcome` is `answered`, `failed` or `slow`; `speak` false keeps it quiet |
 | `earlier`    | the answer to a request that was `slow` before                                                                    |
 
-| To the app       | What it says                                                                                    |
-| ---------------- | ----------------------------------------------------------------------------------------------- |
-| `ready`          | the call is on. `filter` false asks for the microphone as it is, since a filter can wipe out clicks |
-| `heard`, `said`  | your words, and what is read out                                                                |
-| `cut`            | stop what is playing                                                                            |
-| `work`           | a request for the first mate, under an `id`                                                     |
-| `end`            | you hung up here                                                                                |
+| To the app      | What it says                                                                                        |
+| --------------- | --------------------------------------------------------------------------------------------------- |
+| `ready`         | the call is on. `filter` false asks for the microphone as it is, since a filter can wipe out clicks |
+| `heard`, `said` | your words, and what is read out                                                                    |
+| `cut`           | stop what is playing                                                                                |
+| `work`          | a request for the first mate, under an `id`                                                         |
+| `end`           | you hung up here                                                                                    |
 
 An app should pass over a message that it does not know.
 

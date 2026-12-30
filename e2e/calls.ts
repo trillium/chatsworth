@@ -1,10 +1,11 @@
 // Whole calls with no browser: speaks to the server and checks what comes back.
-// bun e2e/calls.ts [echo] [parts] [back] [strict] [notes] [tools] [tiny]
+// bun e2e/calls.ts [echo] [parts] [back] [strict] [notes] [tools] [outside] [tiny]
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import WebSocket from "ws";
 import type { Answerer, Packet, Stage, ToPage, ToServer } from "../contract/messages.ts";
 import { makeAudio, wavOf } from "./audio.ts";
+import { holdCall } from "./outside.ts";
 import { type Server, startServer } from "./server.ts";
 
 const PIECE = 3200; // a tenth of a second
@@ -212,6 +213,58 @@ const CALLS: Record<string, (server: Server) => Promise<void>> = {
     await call.until("the list again", reads(1, /library books/));
     assert.ok(!call.seen.some((m) => m.t === "sent"));
     call.hangUp();
+  },
+  async outside({ url }) {
+    const call = await holdCall(url);
+    assert.equal(call.filter, true);
+    call.say("question");
+    const asked = await call.until("work");
+    assert.match(asked.request, /cat/i);
+    assert.equal(call.seconds(), 0);
+    call.send({ type: "result", id: asked.id, text: "Ash is one. Smoke too. Pebble is a third." });
+    await call.until("said", /Ash/);
+    await call.until("said", /Smoke/);
+    await call.pause(5);
+    const before = call.seconds();
+    assert.ok(before > 1);
+    call.say("next");
+    await call.until("said", /Pebble/);
+    await call.pause(3);
+    assert.ok(call.seconds() > before);
+    call.say("question");
+    const slow = await call.until("work");
+    call.send({ type: "result", id: slow.id, text: "", outcome: "slow" });
+    await call.until("said", /still working/);
+    call.send({ type: "earlier", request: slow.request, text: "Soot." });
+    await call.until("said", /Soot/);
+    await call.pause(4);
+    call.say("end");
+    await call.until("end");
+
+    // Only commands, by clicks, as the page can ask for. Its tone comes as sound.
+    const page = await holdCall.watch(url);
+    page.send({ t: "settings", settings: { brain: "strict", listen: "clicks" } });
+    await page.until("settings", (m) => m.settings.brain === "strict");
+    const strict = await holdCall(url);
+    assert.equal(strict.filter, false);
+    await page.until("joined", (m) => m.on);
+    await page.until("ready");
+    page.send({ t: "press", do: "start" });
+    strict.say("question");
+    await page.until("clicks", (m) => /cat/i.test(m.draft));
+    page.send({ t: "press", do: "stop" });
+    await page.until("clicks", (m) => m.state === "review" && !m.writing);
+    page.send({ t: "draft", text: "bananas" });
+    page.send({ t: "press", do: "submit" });
+    await page.until("packet", (m) => m.stage === "missed");
+    await strict.pause(1);
+    assert.ok(strict.seconds() > 1); // four tones
+    assert.ok(!strict.told.some((m) => m.type === "said" || m.type === "work"));
+    page.send({ t: "stop" });
+    await strict.until("end");
+    await page.until("joined", (m) => !m.on);
+    page.send({ t: "settings", settings: { brain: "mate", listen: "open" } });
+    page.close();
   },
   async tiny({ url }) {
     const call = await dial(url, "tiny");

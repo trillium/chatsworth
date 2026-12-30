@@ -44,6 +44,7 @@ export async function startServer({ map = false, detector = false } = {}) {
       CHATSWORTH_CONFIG: standIns(folder, detector),
       CHATSWORTH_PORT: PORT,
       CHATSWORTH_NOTES: notes,
+      CHATSWORTH_OUTSIDE: join(folder, "outside.json"),
       CHATSWORTH_MISSES: join(folder, "misses"),
     },
     stdio: ["ignore", "pipe", "inherit"],
