@@ -107,6 +107,15 @@ export function total(m) {
   r.total.textContent = `${seconds(m.ms)} from your last word to the first sound back.`;
 }
 
+export function loads(m) {
+  const r = rows.get(m.u);
+  if (!r) return;
+  for (const [stage, load] of Object.entries(m.found))
+    if (load && r.packets[stage]) r.packets[stage].load = load;
+  if (open && Object.values(r.packets).includes(open)) show(r, open);
+}
+
+const TOOLS = { speech: "Speech", claude: "Claude Code", ollama: "Local models" };
 function show(r, p) {
   open = p;
   draw(r);
@@ -114,6 +123,12 @@ function show(r, p) {
   const list = el("dl");
   const add = (name, value) => list.append(el("dt", name), el("dd", value));
   for (const [name, value] of p.facts ?? []) add(name, value);
+  if (p.load) {
+    add("Server's processor then", `${p.load.cpu.toFixed(0)}%`);
+    add("Server's graphics then", `${p.load.gpu.toFixed(0)}%`);
+    for (const [tool, cores] of Object.entries(p.load.tools))
+      if (cores >= 0.05) add(`${TOOLS[tool]} used`, `${cores.toFixed(1)} of ${p.load.cores} cores`);
+  }
   $("sheet-title").replaceChildren(icon(p.stage), el("span", p.title));
   body.replaceChildren();
   if (p.text) body.append(el("p", p.text, "carried"));
@@ -134,3 +149,29 @@ $("sheet").onclose = () => {
   open = undefined;
   for (const r of rows.values()) draw(r);
 };
+
+export function loadNow({ now }) {
+  const tool = (name) => now.tools[name]?.cores ?? 0;
+  const set = (id, share, text) => {
+    $(id).querySelector("i").style.width = `${Math.min(100, share || 0)}%`;
+    $(id).querySelector("b").textContent = text;
+  };
+  if (now.cpu === undefined) return;
+  set("l-cpu", now.cpu, `${now.cpu.toFixed(0)}%`);
+  set("l-gpu", now.gpu, Number.isNaN(now.gpu) || now.gpu === null ? "?" : `${now.gpu.toFixed(0)}%`);
+  set(
+    "l-mem",
+    (100 * now.memoryUsed) / now.memoryAll,
+    `${now.memoryUsed.toFixed(0)} of ${now.memoryAll.toFixed(0)} GB`,
+  );
+  $("l-tools").textContent =
+    Object.entries(TOOLS)
+      .map(([k, name]) => `${name} ${tool(k).toFixed(1)}`)
+      .join(" · ") + ` (cores in use, of ${now.cores})`;
+}
+for (const [id, name] of [
+  ["l-cpu", "cpu"],
+  ["l-gpu", "gpu"],
+  ["l-mem", "memory"],
+])
+  $(id).prepend(icon(name));

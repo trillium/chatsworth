@@ -13,6 +13,12 @@
 <label>Model <select id="model"></select></label></div>
 <p id="status">Not in a call.</p><meter id="level" min="0" max="0.3" value="0" title="What your mic hears"></meter>
 </header>
+<section class="load" aria-label="How busy the server is">
+<div class="gauge" id="l-cpu"><span>Processor</span><b>–</b><u><i></i></u></div>
+<div class="gauge" id="l-gpu"><span>Graphics</span><b>–</b><u><i></i></u></div>
+<div class="gauge" id="l-mem"><span>Memory</span><b>–</b><u><i></i></u></div>
+<p class="small" id="l-tools">The server's load shows here during a call.</p>
+</section>
 <nav class="tabs"><button data-tab="flow">Flow</button><button data-tab="voice"><span class="narrow">Voice</span><span class="wide">Side by side</span></button><button data-tab="mind" class="narrow">Brain</button><button data-tab="setup">Setup</button></nav>
 <main>
 <section id="side-flow">
