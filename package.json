@@ -9,13 +9,15 @@
     "start": "node src/server/main.js",
     "format": "biome check --write .",
     "start:map": "node --disable-warning=ExperimentalWarning --import ./src/codemap/node.js src/server/main.js",
-    "test:calls": "node e2e/calls.js"
+    "test:calls": "node e2e/calls.js",
+    "test:page": "node e2e/page.js"
   },
   "dependencies": {
     "acorn": "^8.18.0",
     "ws": "^8.18.0"
   },
   "devDependencies": {
-    "@biomejs/biome": "^2.5.0"
+    "@biomejs/biome": "^2.5.0",
+    "playwright": "^1.59.0"
   }
 }
