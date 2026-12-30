@@ -133,6 +133,13 @@ for (const b of document.querySelectorAll(".tabs button")) b.onclick = () => tab
 tab("flow");
 
 const flow = { packet, total, loads, load: loadNow };
+fetch("/commands.json")
+  .then((r) => r.json())
+  .then((list) =>
+    $("commands").replaceChildren(
+      ...list.flatMap((c) => [el("dt", c.say.map((s) => `“${s}”`).join(", ")), el("dd", c.does)]),
+    ),
+  );
 
 function receive(m) {
   flow[m.t]?.(m);
