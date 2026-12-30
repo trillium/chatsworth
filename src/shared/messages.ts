@@ -132,3 +132,9 @@ export type NoteList = {
   kinds: { type: NoteKind; say: string[]; does: string }[];
   notes: Note[];
 };
+
+/** Talking with clicks: where you are, what can be done there, and the sound for each part you play. */
+export type ClickState = "idle" | "dictating" | "review";
+export type ClickAct = "start" | "stop" | "submit" | "next" | "previous";
+/** The names that the detector gives a sound. The first is the one shown. */
+export type Sounds = { start: string[]; stop: string[]; back: string[] };
