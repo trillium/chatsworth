@@ -51,6 +51,7 @@ export const COMMANDS = [
     ],
     does: "Only these commands do anything. Other words get a tone, and no model hears them. The chat is kept for later.",
   },
+  { id: "help", say: ["what can i say", "list commands"], does: "Reads out the main commands." },
   {
     id: "timing",
     say: ["how fast was that", "how long did that take"],

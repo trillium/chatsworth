@@ -334,6 +334,11 @@ export function call(browser, speech) {
       if (running) dropping = brain?.turn;
       return send({ t: "cut" });
     }
+    if (command.id === "help")
+      return tell(
+        turn,
+        "You can say go next, go previous, play all, repeat last, stop, how fast was that, switch to Claude, or end call.",
+      );
     if (command.id === "strict") {
       strict = true;
       mode();
