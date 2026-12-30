@@ -1,5 +1,5 @@
 // Whole calls with no browser: speaks to the server and checks what comes back.
-// bun e2e/calls.ts [echo] [parts] [strict] [notes] [tools] [tiny]
+// bun e2e/calls.ts [echo] [parts] [back] [strict] [notes] [tools] [tiny]
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import WebSocket from "ws";
@@ -18,7 +18,7 @@ const told = (seen: ToPage[]) =>
     .map((m) => `${m.title}: ${m.text ?? ""}`)
     .join(" | ");
 
-async function dial(url: string, brain: Answerer, model?: string) {
+async function dial(url: string, brain: Answerer, model?: string, chat?: string) {
   const socket = new WebSocket(`${url.replace(/^http/, "ws")}call`);
   const seen: ToPage[] = [];
   const waiting = new Set<() => void>();
@@ -55,7 +55,7 @@ async function dial(url: string, brain: Answerer, model?: string) {
     socket.once("error", reject);
   });
   const instructions = "You are on a voice call. Answer in short spoken sentences.";
-  send({ t: "start", brain, model, instructions });
+  send({ t: "start", brain, model, instructions, chat });
   await until("ready", (m) => m.t === "ready", 120);
   const feed = setInterval(() => {
     const piece = Buffer.alloc(PIECE);
@@ -123,6 +123,26 @@ const CALLS: Record<string, (server: Server) => Promise<void>> = {
     call.tap(1);
     await call.until("part 2", at(1));
     call.hangUp();
+  },
+  async back({ url }) {
+    const first = await dial(url, "claude", "haiku", "a-chat");
+    first.say("question");
+    await first.packet("reply", 60);
+    await first.pause(2);
+    first.hangUp(); // as a page does that is locked or reloaded
+    await first.pause(1);
+    const second = await dial(url, "claude", "haiku", "a-chat");
+    assert.ok(second.seen.some((m) => m.t === "chat" && m.kept));
+    second.say("long");
+    const sent = await second.until("words sent", (m) => m.t === "sent");
+    assert.equal(sent.t === "sent" && sent.earlierTurns, 1);
+    assert.equal((await second.packet("reply", 60)).u, 2);
+    second.send({ t: "stop" });
+    await second.until("end", (m) => m.t === "ended");
+    second.hangUp();
+    const third = await dial(url, "claude", "haiku", "a-chat");
+    assert.ok(third.seen.some((m) => m.t === "chat" && !m.kept));
+    third.hangUp();
   },
   async strict({ url }) {
     const call = await dial(url, "strict");

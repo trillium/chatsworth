@@ -1,5 +1,5 @@
 // The page in a headless browser, whose microphone plays the test speech. Pictures go to e2e/shots.
-// bun e2e/page.ts [flow] [strict] [notes] [buttons] [sounds] [map]
+// bun e2e/page.ts [flow] [strict] [notes] [buttons] [sounds] [back] [map]
 import assert from "node:assert/strict";
 import { fileURLToPath } from "node:url";
 import { chromium, type ViewportSize } from "playwright";
@@ -159,6 +159,56 @@ const TESTS: Record<string, (server: Server) => Promise<void>> = {
     await page.screenshot({ path: shot("phone-sounds-tab") });
     await close();
   },
+  async back({ url, stop }) {
+    const { page, close } = await open(url, "question", PHONE, "dark");
+    await page.addInitScript(() => {
+      const animate = Element.prototype.animate;
+      globalThis.tones = 0; // flashes, in this test
+      Element.prototype.animate = function (...how) {
+        globalThis.tones++;
+        return animate.apply(this, how);
+      };
+    });
+    await page.reload();
+    await page.click("button[data-tab=setup]");
+    await page.click("#effects-add");
+    await page.selectOption("#effects select[aria-label=When]", "heard");
+    await page.screenshot({ path: shot("phone-effects"), fullPage: true });
+    await page.click("button[data-tab=voice]");
+    await page.selectOption("#brain", "echo");
+    await page.click("#go");
+    await page.waitForFunction(() => /I heard/.test(document.body.innerText));
+    assert.equal(await page.evaluate(() => globalThis.tones), 1);
+    const again = () => page.waitForFunction(() => /Listening/.test(document.body.innerText));
+    // Reloaded in a call: the same tab, what was said, and the call goes on with the same chat.
+    await page.reload();
+    await again();
+    assert.equal(await page.textContent("#go"), "Stop call");
+    assert.match(await page.innerText("#log"), /Turn 1.*I heard/s);
+    await page.waitForFunction(() =>
+      /Turn 2/.test(document.querySelector("#log")?.textContent ?? ""),
+    );
+    // Ended: it comes back as it was, and starts nothing.
+    await page.click("#go");
+    await page.reload();
+    await page.waitForTimeout(1500);
+    assert.equal(await page.textContent("#go"), "Start call");
+    assert.match(await page.innerText("#log"), /Turn 2.*Turn 1/s);
+    await page.click("button[data-tab=flow]");
+    assert.equal(await page.locator("#flow .turn").count(), 2);
+    await page.screenshot({ path: shot("phone-back") });
+    await page.evaluate(() => navigator.serviceWorker.ready);
+    await close();
+    // With the server gone, the app still opens, to say so.
+    const gone = await open(url, "question", PHONE, "dark");
+    await gone.page.evaluate(() => navigator.serviceWorker.ready);
+    stop();
+    await gone.page.waitForTimeout(500);
+    await gone.page.reload();
+    assert.equal((await gone.page.innerText("body")).trim(), "Server unreachable");
+    await gone.page.screenshot({ path: shot("phone-unreachable") });
+    await gone.page.context().browser()?.close();
+  },
   async map({ url }) {
     const { page, close } = await open(url, "question", PHONE, "dark");
     const row = (file: string) => page.locator(`.f-row:not(.f-folder):has-text("${file}")`);
@@ -197,6 +247,7 @@ for (const name of process.argv[2] ? process.argv.slice(2) : Object.keys(TESTS))
     console.log(`failed  ${name}: ${error instanceof Error ? error.message : error}`);
   }
   server.stop();
-  await new Promise((resolve) => server.child.once("exit", resolve));
+  if (server.child.exitCode === null && !server.child.signalCode)
+    await new Promise((resolve) => server.child.once("exit", resolve));
 }
 process.exit(failed ? 1 : 0);
