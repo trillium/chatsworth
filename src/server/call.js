@@ -2,11 +2,14 @@
 // Every hand-over is sent to the page as a "packet", which it draws as an icon.
 import WebSocket from "ws";
 import { openLocalVoice } from "../speech/voice.ts";
-import { isEcho, meaningful } from "../speech/words.ts";
+import { isEcho, meaningful, spokenSentences } from "../speech/words.ts";
 import { BRAINS, makeBrain } from "./brain.js";
 import { commandFor } from "./commands.js";
 import { loadBetween, watchLoad } from "./load.js";
 
+// The brain puts this between the parts of a reply. The voice reads one part, then waits for "go next".
+export const BREAK = "%#%#";
+const FORMAT = `Split your reply into short parts with ${BREAK} between them, like this: first part ${BREAK} second part ${BREAK} third part. Each part is one or two spoken sentences that make sense alone, so never break in the middle of a sentence. The person hears the first part, then asks for each next one, so put the answer first and what matters less later. Use one part when that is enough, and never more than six. Never mention the parts or the marks.`;
 const ECHO_MS = 1500;
 const s1 = (ms) => `${(ms / 1000).toFixed(1)} s`;
 const spokenSeconds = (ms) => `${(ms / 1000).toFixed(1)} seconds`;
@@ -27,7 +30,7 @@ export function call(browser, speech) {
   let mouth,
     last,
     replayUntil = 0,
-    dropping; // mouth: the turn being read out; last: the last reply's sound
+    dropping; // mouth: what is being read out; last: the last reply, in parts, with their sound
   const queue = [];
   const send = (m) => browser.readyState === 1 && browser.send(JSON.stringify(m));
   const note = (text, kind = "note") => send({ t: "note", kind, text });
@@ -88,7 +91,7 @@ export function call(browser, speech) {
 
   function spoke(m) {
     // what the speaking side reports
-    if (!mouth || m.type !== "done") return;
+    if (!mouth || m.type !== "done" || mouth.sentences >= mouth.begun) return; // or not one of ours: it was cut off
     mouth.made += m.ms ?? 0;
     mouth.audio += m.audioMs ?? 0;
     mouth.sentences++;
@@ -111,6 +114,10 @@ export function call(browser, speech) {
       facts: [["Lasts", s1(mouth.audio)]],
     });
     loads(turn);
+    const { part } = mouth;
+    if (!part || mouth.sentences < spokenSentences(part.text).length) return;
+    part.whole = true;
+    onward(turn);
   }
 
   const open = (url, headers) => {
@@ -144,28 +151,77 @@ export function call(browser, speech) {
 
   // Reads out words that no model wrote.
   function tell(turn, text) {
-    mouth = { turn, at: Date.now(), made: 0, audio: 0, sentences: 0 };
+    mouth = { turn, at: Date.now(), made: 0, audio: 0, sentences: 0, begun: 0 };
     session?.sendResult("command", text, true);
   }
 
-  function replay(turn) {
-    if (!last?.chunks.length) return tell(turn, "There is nothing to repeat yet.");
-    const ms = last.chunks.reduce((sum, c) => sum + c.length, 0) / 48;
-    replayUntil = Date.now() + ms;
+  const parts = () =>
+    send({
+      t: "parts",
+      u: last.turn.u,
+      parts: last.parts.map((p) => p.text),
+      at: last.at,
+      more: last.coming,
+    });
+
+  // Reads one part out: from memory when its sound was made before, otherwise as new speech.
+  function playPart(turn, i) {
+    const part = last.parts[i],
+      now = Date.now();
+    last.wanted = undefined;
+    last.at = i;
+    last.order.push({ i, from: Math.max(now, last.until) });
+    parts();
+    if (!part.whole) {
+      part.chunks = [];
+      part.said = [];
+      mouth = { turn, at: now, made: 0, audio: 0, sentences: 0, begun: 0, part };
+      return session?.sendResult("part", part.text, true);
+    }
+    const ms = part.chunks.reduce((sum, c) => sum + c.length, 0) / 48;
     mouth = undefined;
-    for (const chunk of last.chunks) browser.send(chunk);
+    last.until = replayUntil = Math.max(now, last.until) + ms;
+    for (const chunk of part.chunks) browser.send(chunk);
     packet(turn, "played", {
-      title: "The same sound again",
+      title: "Played from memory",
       ms,
-      text: last.said.join(" "),
+      text: part.said.join(" "),
       facts: [
+        ["Part", `${i + 1} of ${last.parts.length}`],
         ["Lasts", s1(ms)],
-        ["From", "The last reply, kept in memory"],
         ["New speech made", "None"],
       ],
     });
     total(turn, Date.now(), "command");
     loads(turn);
+    onward(turn);
+  }
+
+  // After "play all", each part starts the next.
+  function onward(turn) {
+    if (!last?.all) return;
+    if (last.at + 1 < last.parts.length) playPart(turn, last.at + 1);
+    else if (last.coming) last.wanted = { i: last.at + 1, turn };
+  }
+
+  // The voice stopped, or is about to move: go by the part that was really playing.
+  function settle() {
+    if (!last) return;
+    last.at = last.order.findLast((o) => o.from <= Date.now())?.i ?? last.at;
+    last.order = [{ i: last.at, from: 0 }];
+    last.until = replayUntil = 0;
+    last.all = false;
+    last.wanted = undefined;
+  }
+
+  function go(turn, i, all = false) {
+    if (!last) return tell(turn, "There is nothing to play yet.");
+    if (i < 0) return tell(turn, "That was the first part.");
+    if (i >= last.parts.length && !last.coming)
+      return tell(turn, last.parts.length > 1 ? "That was the last part." : "That was all of it.");
+    last.all = all;
+    if (i < last.parts.length) playPart(turn, i);
+    else last.wanted = { i, turn };
   }
 
   function useBrain(next) {
@@ -200,7 +256,11 @@ export function call(browser, speech) {
         ["Sent to a model", "No"],
       ],
     });
-    if (command.id === "repeat") return replay(turn);
+    settle();
+    if (command.id === "next") return go(turn, (last?.at ?? 0) + 1);
+    if (command.id === "previous") return go(turn, (last?.at ?? 0) - 1);
+    if (command.id === "all") return go(turn, (last?.at ?? 0) + 1, true);
+    if (command.id === "repeat") return go(turn, last?.at ?? 0);
     if (command.id === "quiet") {
       queue.length = 0;
       if (running) dropping = brain?.turn;
@@ -236,7 +296,7 @@ export function call(browser, speech) {
       t: "total",
       u: turn.u,
       ms: turn.total,
-      brainMs: turn.brainMs,
+      brainMs: turn.readyMs ?? turn.brainMs,
       firstMs: turn.firstMs,
       who,
     });
@@ -246,7 +306,7 @@ export function call(browser, speech) {
     if (running) return;
     running = true;
     while (queue.length && brain) {
-      const { id, request, turn } = queue.shift();
+      const { request, turn } = queue.shift();
       const mine = brain,
         n = ++turns,
         started = Date.now(),
@@ -288,11 +348,44 @@ export function call(browser, speech) {
       packet(turn, "brain", { title: "Thinking", live: true, facts: [["Done by", mine.label]] });
       try {
         let first,
-          sofar = "";
+          sofar = "",
+          reading;
+        // Speaks the first part as soon as it is whole, while the rest is still being written.
+        const hear = (text, ended) => {
+          const pieces = text.split(BREAK).map((p) => p.trim());
+          const done = (ended ? pieces : pieces.slice(0, -1)).filter(Boolean);
+          if (!done.length || mine !== brain || (!reading && (queue.length || dropping === turn)))
+            return;
+          if (!reading) {
+            turn.readyMs = Date.now() - started;
+            speaking = { n, at: Date.now() };
+            reading = last = {
+              turn,
+              parts: [],
+              at: 0,
+              order: [],
+              until: 0,
+              coming: true,
+              brainMs: turn.readyMs,
+            };
+          }
+          const had = reading.parts.length;
+          for (const text of done.slice(had)) reading.parts.push({ text, chunks: [], said: [] });
+          if (ended) reading.coming = false;
+          if (had === reading.parts.length && !ended) return;
+          const wanted = reading.wanted;
+          if (!had) playPart(turn, 0);
+          else if (wanted && reading.parts[wanted.i]) playPart(wanted.turn, wanted.i);
+          else if (wanted && ended) {
+            reading.wanted = undefined;
+            if (!reading.all) tell(wanted.turn, "That was the last part.");
+          } else parts();
+        };
         mine.doing = { at: 0, words: 0 };
         const reply = await mine.reply(request, (piece) => {
-          first ??= Date.now() - started;
+          turn.firstMs = first ??= Date.now() - started;
           sofar += piece;
+          hear(sofar, false);
           mine.doing.words = sofar.split(/\s+/).filter(Boolean).length;
           send({ t: "delta", n, piece });
         });
@@ -328,23 +421,27 @@ export function call(browser, speech) {
           to: done,
           facts,
         });
-        const newer = queue.length > 0 || dropping === turn;
+        hear(reply, true);
+        const newer = !reading;
         packet(turn, "reply", {
           title: "The reply",
-          text: reply,
-          facts: newer ? [["Read out", "No, you had moved on"]] : [],
+          text: reply
+            .split(BREAK)
+            .map((p) => p.trim())
+            .join("\n\n"),
+          raw: reply,
+          facts: newer
+            ? [["Read out", "No, you had moved on"]]
+            : [
+                ["Parts", String(reading.parts.length)],
+                ["First part ready after", s1(turn.readyMs)],
+              ],
         });
         send({ t: "reply", n, reply, first, whole: turn.brainMs, newer });
-        if (newer) {
-          loads(turn);
-          continue;
-        }
-        speaking = { n, at: Date.now() };
-        mouth = { turn, at: Date.now(), made: 0, audio: 0, sentences: 0, keep: true };
-        last = { chunks: [], said: [], brainMs: turn.brainMs };
-        session?.sendResult(id, reply, true);
+        loads(turn);
       } catch (error) {
         mine.doing = undefined;
+        if (last?.turn === turn) last.coming = false;
         if (mine !== brain) continue;
         packet(turn, "brain", {
           title: error.busy ? "Gave up waiting" : "Stopped",
@@ -370,31 +467,41 @@ export function call(browser, speech) {
   const events = {
     heard(text) {
       const now = Date.now();
-      if (now < replayUntil + ECHO_MS && last && isEcho(text, last.said)) return; // the replay, heard by the mic
+      if (
+        now < replayUntil + ECHO_MS &&
+        last &&
+        isEcho(
+          text,
+          last.parts.flatMap((p) => p.said),
+        )
+      )
+        return; // the replay, heard by the mic
       handled = true;
       if (now < replayUntil) {
-        replayUntil = 0;
+        settle();
         send({ t: "cut" });
       }
       send({ t: "heard", text });
     },
     said(text) {
-      if (mouth?.keep) {
-        last?.said.push(text.trim());
+      if (mouth) mouth.begun++;
+      if (mouth?.part) {
+        mouth.part.said.push(text.trim());
         send({ t: "said", text: text.trim() });
       }
     },
     audio(pcm) {
       if (mouth && !mouth.first) {
         mouth.first = Date.now();
-        total(mouth.turn, mouth.first, mouth.keep ? brain?.label : "command");
-        if (mouth.keep && last) last.total = mouth.turn.total;
+        total(mouth.turn, mouth.first, mouth.turn === last?.turn ? brain?.label : "command");
+        if (mouth.turn === last?.turn) last.total = mouth.turn.total;
       }
-      if (speaking && mouth?.keep) {
+      if (speaking && mouth?.part) {
         send({ t: "sound", n: speaking.n, ms: Date.now() - speaking.at });
         speaking = undefined;
       }
-      if (mouth?.keep) last?.chunks.push(pcm);
+      mouth?.part?.chunks.push(pcm);
+      if (mouth?.part && last) last.until = Math.max(last.until, Date.now()) + pcm.length / 48;
       if (browser.readyState === 1) browser.send(pcm);
     },
     cut() {
@@ -403,6 +510,8 @@ export function call(browser, speech) {
           title: "You talked over it",
           text: "The voice stopped so it could hear you.",
         });
+      settle();
+      mouth = undefined;
       send({ t: "cut" });
     },
     work(request) {
@@ -430,7 +539,7 @@ export function call(browser, speech) {
 
   async function start(m) {
     if (session || brain) return;
-    instructions = String(m.instructions ?? "").slice(0, 4000);
+    instructions = `${String(m.instructions ?? "").slice(0, 4000)}\n\n${FORMAT}`;
     turns = 0;
     const from = Date.now();
     try {

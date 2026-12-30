@@ -1,9 +1,24 @@
 // Spoken commands. Matched word for word here, before any model sees them, so the same words always do the same thing.
 export const COMMANDS = [
   {
+    id: "next",
+    say: ["go next", "next", "next one", "next part", "go forward"],
+    does: "Plays the next part of the reply. No model, no new turn.",
+  },
+  {
+    id: "previous",
+    say: ["go previous", "previous", "previous one", "previous part", "go back"],
+    does: "Plays the part before. No model, no new turn.",
+  },
+  {
+    id: "all",
+    say: ["play all", "play off", "play everything", "play the rest", "keep going"],
+    does: "Plays every part that is left, without stopping.",
+  },
+  {
     id: "repeat",
     say: ["repeat last", "repeat that", "repeat the last", "say that again"],
-    does: "Plays the last reply's sound again. No model and no new speech.",
+    does: "Plays the same part again, from memory. No model and no new speech.",
   },
   {
     id: "quiet",
