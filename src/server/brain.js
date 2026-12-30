@@ -176,21 +176,28 @@ function local(model, instructions, watch) {
   const m = BRAINS.local.models.includes(model) ? model : BRAINS.local.models[0];
   const history = [];
   const stop = new AbortController();
-  const chat = (body) =>
-    fetch(`${config.ollama.url}/api/chat`, {
+  const loaded = async () =>
+    (await (await fetch(`${config.ollama.url}/api/ps`, { signal: stop.signal })).json()).models ??
+    [];
+  // Asking a loaded model for another context size makes Ollama reload it, after every other job on it ends.
+  const chat = async (body) => {
+    const size = (await loaded()).find((x) => x.name === m)?.context_length ?? 8192;
+    return fetch(`${config.ollama.url}/api/chat`, {
       method: "POST",
       signal: stop.signal,
       body: JSON.stringify({
         model: m,
         keep_alive: "5m",
         think: false,
-        options: { num_ctx: 8192 },
+        options: { num_ctx: size },
         ...body,
       }),
     });
-  chat({ stream: false, messages: [] })
-    .then((r) => r.arrayBuffer())
-    .catch(() => {}); // load it early
+  };
+  // Load it early, but only into an empty seat: a request that waits holds up everyone else's.
+  loaded()
+    .then((all) => all.length || chat({ stream: false, messages: [] }).then((r) => r.arrayBuffer()))
+    .catch(() => {});
   return {
     label: `${m} in Ollama on the server`,
     context: history,
