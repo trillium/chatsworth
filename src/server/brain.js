@@ -2,6 +2,7 @@
 import { spawn } from "node:child_process";
 import { mkdirSync } from "node:fs";
 import { createInterface } from "node:readline";
+import { Readable } from "node:stream";
 import { config } from "./config.js";
 
 // Claude Code runs in this folder, which stays empty.
@@ -9,13 +10,14 @@ mkdirSync(config.workspace, { recursive: true });
 
 export const BRAINS = {
   claude: { name: "Claude", models: config.claude.models },
+  local: { name: "Local model", models: config.ollama.models },
   echo: { name: "Echo (no model)", models: [] },
 };
 
 export function makeBrain({ brain, model, instructions }) {
   if (brain === "echo")
     return { label: "Echo", context: [], reply: async (text) => `I heard: ${text}`, close() {} };
-  return claude(model, instructions);
+  return brain === "local" ? local(model, instructions) : claude(model, instructions);
 }
 
 // One Claude Code process per call: it keeps the conversation. No tools, no connectors, nothing saved.
@@ -95,6 +97,56 @@ function claude(model, instructions) {
     close() {
       child.stdin.end();
       child.kill();
+    },
+  };
+}
+
+// A model in Ollama on the server. We send the whole conversation every turn.
+function local(model, instructions) {
+  const m = BRAINS.local.models.includes(model) ? model : BRAINS.local.models[0];
+  const history = [];
+  const stop = new AbortController();
+  const chat = (body) =>
+    fetch(`${config.ollama.url}/api/chat`, {
+      method: "POST",
+      signal: stop.signal,
+      body: JSON.stringify({
+        model: m,
+        keep_alive: "5m",
+        think: false,
+        options: { num_ctx: 8192 },
+        ...body,
+      }),
+    });
+  chat({ stream: false, messages: [] })
+    .then((r) => r.arrayBuffer())
+    .catch(() => {}); // load it early
+  return {
+    label: `${m} in Ollama on the server`,
+    context: history,
+    async reply(text, delta = () => {}) {
+      const messages = [
+        { role: "system", content: instructions },
+        ...history,
+        { role: "user", content: text },
+      ];
+      const response = await chat({ stream: true, messages });
+      if (!response.ok) throw new Error(`Ollama answered HTTP ${response.status}`);
+      let reply = "";
+      for await (const line of createInterface({ input: Readable.fromWeb(response.body) })) {
+        const d = JSON.parse(line);
+        if (d.error) throw new Error(d.error);
+        const piece = d.message?.content ?? "";
+        if (piece) {
+          reply += piece;
+          delta(piece);
+        }
+      }
+      history.push({ role: "user", content: text }, { role: "assistant", content: reply });
+      return reply;
+    },
+    close() {
+      stop.abort();
     },
   };
 }

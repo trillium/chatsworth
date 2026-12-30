@@ -8,5 +8,9 @@
   "claude": {
     "command": "claude",
     "models": ["sonnet", "opus", "haiku"]
+  },
+  "ollama": {
+    "url": "http://127.0.0.1:11434",
+    "models": ["qwen3-coder:30b"]
   }
 }
