@@ -15,7 +15,8 @@
     "test": "bun test test",
     "prepare": "husky",
     "lint": "biome check .",
-    "spellcheck": "cspell lint --no-must-find-files '**/*.{md,ts}'"
+    "spellcheck": "cspell lint --no-must-find-files '**/*.{md,ts}'",
+    "check:enforcement": "bun scripts/check-enforcement.mjs"
   },
   "dependencies": {
     "typescript": "^5.9.3",
@@ -40,6 +41,7 @@
       "bun scripts/check-no-emoji.mjs",
       "bash scripts/tsc-staged.sh"
     ],
-    "*.md": "cspell lint --no-must-find-files"
+    "*.md": "cspell lint --no-must-find-files",
+    "{ENFORCEMENT,CLAUDE}.md": "bun scripts/check-enforcement.mjs"
   }
 }
