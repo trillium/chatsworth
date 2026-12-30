@@ -29,6 +29,7 @@ import { config } from "./config.ts";
 import { loadBetween, watchLoad } from "./load.ts";
 import { watchMisses } from "./misses.ts";
 import { type NoteStart, noteFor, saveNote, takeBack } from "./notes.ts";
+import { makeParking } from "./parking.ts";
 import { type TalonCommand, TalonError, talon } from "./talon.ts";
 import { details, type Found, type Item, use } from "./tools.ts";
 
@@ -64,7 +65,9 @@ type Turn = {
 };
 
 type Doing = { at: number; words: number; phase?: Phase; detail?: string };
-type Thinker = Brain & { turn?: Turn; doing?: Doing };
+/** Who hears what a brain does: the call it is in now. */
+type Ears = { watch: Watch; state: State };
+type Thinker = Brain & { turn?: Turn; doing?: Doing; ears: Ears };
 
 /** A list from one of your programs, and which item's text is being read, if one is. */
 type List = { items: Item[]; parts: string[]; inside?: number };
@@ -103,6 +106,18 @@ type Mouth = {
   /** What to do once this part's sound is whole; until then it stays quiet. */
   after?: () => void;
 };
+
+/** What a call leaves behind when its page goes away, to carry on from. */
+type Left = {
+  brain: Thinker;
+  choice: Choice;
+  asked: string;
+  turns: number;
+  utterances: number;
+  last?: Reply;
+  close: () => void;
+};
+export const parking = makeParking<Left>();
 
 type OpenNote = {
   turn: Turn;
@@ -163,6 +178,8 @@ export function call(browser: WebSocket, speech: LocalSpeechServer) {
   /** Set when you talk with clicks. */
   let clicks: ReturnType<typeof makeClicks> | undefined;
   let asked = "";
+  /** The page's name for this chat. */
+  let chat = "";
   /** Whether this brain puts the marks between parts; otherwise each sentence is one. */
   let marks = true;
   /** What the voice said lately, to know its echo. */
@@ -392,25 +409,52 @@ export function call(browser: WebSocket, speech: LocalSpeechServer) {
     brain?.close();
     queue.length = 0;
     choice = next;
+    marks = BRAINS[choice.brain].marks !== false;
+    instructions = marks ? `${asked}\n\n${FORMAT}` : asked;
+    const ears = newEars();
+    const made = makeBrain({
+      ...choice,
+      instructions,
+      watch: (e) => ears.watch(e),
+      state: (s) => ears.state(s),
+    });
+    brain = Object.assign(made, { ears });
+    mode();
+  }
+
+  // Passes on what the brain in this call does.
+  function newEars(): Ears {
     const watch: Watch = (e) => {
       send({ t: "mind", n: turns, at: Date.now(), ...e });
       if (e.tokens && brain?.turn) brain.turn.tokens = e.tokens;
     };
     // What the brain is really doing, for the page. Signs of life are passed on at most four times a second.
     const state: State = (s) => {
-      const p = mine?.doing;
-      if (!p || !mine?.turn || mine !== brain) return;
+      const p = brain?.doing;
+      if (!p || !brain?.turn) return;
       const changed = s.phase && s.phase !== p.phase;
       Object.assign(p, s);
       if (!changed && Date.now() - p.at < 250) return;
       p.at = Date.now();
-      send({ t: "state", u: mine.turn.u, phase: p.phase, detail: p.detail, words: p.words });
+      send({ t: "state", u: brain.turn.u, phase: p.phase, detail: p.detail, words: p.words });
     };
-    let mine: Thinker | undefined;
+    return { watch, state };
+  }
+
+  // Takes up the chat this page left, if it is still the one that is asked for.
+  function carryOn(left: Left, m: Extract<ToServer, { t: "start" }>) {
+    const same = m.brain === "strict" || m.brain === left.choice.brain;
+    const model = m.brain === "strict" || !m.model || m.model === left.choice.model;
+    if (!same || !model || left.asked !== asked) {
+      left.close();
+      return false;
+    }
+    ({ brain, choice, turns, utterances, last } = left);
+    Object.assign(left.brain.ears, newEars());
     marks = BRAINS[choice.brain].marks !== false;
     instructions = marks ? `${asked}\n\n${FORMAT}` : asked;
-    brain = mine = makeBrain({ ...choice, instructions, watch, state });
     mode();
+    return true;
   }
 
   const thinking = () => brain;
@@ -975,6 +1019,23 @@ export function call(browser: WebSocket, speech: LocalSpeechServer) {
     previous: () => step("previous"),
   };
 
+  // The page went away. Its chat waits, unless a reply was still being written.
+  function gone() {
+    if (brain && chat && !running) {
+      const mine = brain;
+      parking.leave(chat, {
+        brain,
+        choice,
+        asked,
+        turns,
+        utterances,
+        last,
+        close: () => mine.close(),
+      });
+      brain = undefined;
+    }
+    end();
+  }
   function end() {
     closeNote(true);
     clicks?.close();
@@ -992,6 +1053,7 @@ export function call(browser: WebSocket, speech: LocalSpeechServer) {
   async function start(m: Extract<ToServer, { t: "start" }>) {
     if (session || brain) return;
     asked = String(m.instructions ?? "").slice(0, 4000);
+    chat = String(m.chat ?? "").slice(0, 64);
     void talon.refresh(5000);
     turns = 0;
     const from = Date.now();
@@ -1006,7 +1068,9 @@ export function call(browser: WebSocket, speech: LocalSpeechServer) {
         const voice = m.voices?.[k];
         if (voice && known.test(voice)) voices[k] = voice;
       }
-      setBrain({ brain: isBrain(m.brain) ? m.brain : "echo", model: m.model });
+      const left = parking.take(chat);
+      const kept = Boolean(left && carryOn(left, m));
+      if (!kept) setBrain({ brain: isBrain(m.brain) ? m.brain : "echo", model: m.model });
       const opened = await openLocalVoice({ server: await speech.ready(), events, open });
       const thinker = thinking();
       if (!thinker || browser.readyState !== 1) return opened.close(); // the call ended meanwhile
@@ -1029,7 +1093,13 @@ export function call(browser: WebSocket, speech: LocalSpeechServer) {
           },
           boost: [1, 2, 4, 8].find((n) => n === m.boost) ?? 1,
         });
-      send({ t: "ready", brain: strict ? "Deterministic" : thinker.label, ms: Date.now() - from });
+      send({
+        t: "ready",
+        brain: strict ? "Deterministic" : thinker.label,
+        ms: Date.now() - from,
+        kept,
+      });
+      if (kept && last) parts(last);
     } catch (error) {
       note(`Could not start: ${messageOf(error)}`, "error");
       end();
@@ -1055,5 +1125,5 @@ export function call(browser: WebSocket, speech: LocalSpeechServer) {
     }
     if (m.t === "draft") clicks?.edit(String(m.text).slice(0, 8000));
   });
-  browser.on("close", end);
+  browser.on("close", gone);
 }

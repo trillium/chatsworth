@@ -73,7 +73,8 @@ export type Voices = { talk: string; rule: string };
 export type ToPage =
   | Packet
   | { t: "note"; kind: string; text: string }
-  | { t: "ready"; brain: string; ms: number }
+  /** `kept` when it carries on the chat that this page left. */
+  | { t: "ready"; brain: string; ms: number; kept: boolean }
   | { t: "brain"; label: string; brain: Answerer; model?: string }
   | { t: "load"; now: LoadNow }
   | { t: "loads"; u: number; found: Partial<Record<Stage, Load>> }
@@ -115,6 +116,8 @@ export type ToServer =
       model?: string;
       voices?: Partial<Voices>;
       instructions?: string;
+      /** The chat to carry on, if the server still has it. The page makes up the name. */
+      chat?: string;
       /** Whether your words count all the time, or only between clicks. */
       listen?: "open" | "clicks";
       /** How much louder the click detector hears the microphone. */
