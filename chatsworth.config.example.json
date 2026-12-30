@@ -17,5 +17,13 @@
     "url": "http://127.0.0.1:11437",
     "ssh": "second-computer",
     "models": ["qwen2.5:0.5b"]
+  },
+  "clicks": {
+    "command": ["/path/to/detector", "--your", "options"],
+    "sounds": {
+      "start": ["cluck"],
+      "stop": ["tongue-click"],
+      "back": ["lip-pop"]
+    }
   }
 }
