@@ -1,7 +1,7 @@
 // The page on your device: the microphone and speaker, the call to the server, and the Voice and Brain tabs.
 import { clearFlow, loadNow, loads, packet, parts, state, total } from "./flow.ts";
 import { $, el } from "./dom.ts";
-import { callStarted, filesTab, turnLost } from "./files.js";
+import { callStarted, filesTab, turnLost } from "./files.ts";
 
 let brains = {}; // each brain and its models, as the server lists them
 const VOICES = {

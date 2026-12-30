@@ -19,7 +19,7 @@ const PAGES: Record<string, [file: string, type: string]> = {
   "/flow.ts": ["flow.ts", JS],
   "/icons.ts": ["icons.ts", JS],
   "/mic.ts": ["mic.ts", JS],
-  "/files.js": ["files.js", JS],
+  "/files.ts": ["files.ts", JS],
   "/files.css": ["files.css", "text/css; charset=utf-8"],
   "/style.css": ["style.css", "text/css; charset=utf-8"],
   "/app.webmanifest": ["app.webmanifest", "application/manifest+json"],

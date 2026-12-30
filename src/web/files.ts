@@ -1,8 +1,62 @@
 // The Files tab: this page's real folder, lit up by what its code is doing.
 // The server's side comes from /codemap/live, this device's side from codemap/browser.js. It does not count itself.
+import type {
+  BrowserTrouble,
+  MappedFunction,
+  MapSnapshot,
+  MapUpdate,
+  OpenedFile,
+  Program,
+  Ran,
+  ReadFile,
+  Side,
+  TreeNode,
+  Trouble,
+} from "../shared/codemap.ts";
 import { $, el } from "./dom.ts";
 
-const PATHS = {
+/** How much is known of a file, from nothing to trouble. */
+type State = "none" | "unsure" | "loaded" | "used" | "caught" | "failed";
+/** A row that shows a state, and what it shows now. */
+type Shown = {
+  row: HTMLElement;
+  icon: HTMLElement;
+  word: HTMLElement;
+  meta: HTMLElement;
+  name?: HTMLElement;
+  state?: State;
+  face?: string;
+  hot?: boolean;
+  said?: string;
+};
+/** A file with a square for each function, or a folder with the paths in it. */
+type NodeRow = Shown & { node: TreeNode; cells: Map<number, HTMLElement>; paths?: string[] };
+type Numbered = MappedFunction & { id: number };
+/** An error from either side, placed in a file. */
+type Placed = (Trouble | BrowserTrouble) & {
+  from: { file: string; line?: number };
+  by?: Trouble["by"];
+  before?: boolean;
+  lostTurn?: boolean;
+};
+type Look = {
+  path: string;
+  given?: Program;
+  fns: Numbered[];
+  info?: MapSnapshot["files"][string];
+  read?: ReadFile;
+  held?: OpenedFile;
+  fetched?: number;
+  worklet?: ReadFile;
+  mine: Placed[];
+  last: number;
+  lastFn?: Numbered;
+  used: number;
+  state: State;
+};
+type Step = { file: string; side: Side; at: number; names: Map<string, number> };
+
+const PATHS: Record<string, string> = {
   none: '<path d="M10.1 2.182a10 10 0 0 1 3.8 0"/><path d="M13.9 21.818a10 10 0 0 1-3.8 0"/><path d="M17.609 3.721a10 10 0 0 1 2.69 2.7"/><path d="M2.182 13.9a10 10 0 0 1 0-3.8"/><path d="M20.279 17.609a10 10 0 0 1-2.7 2.69"/><path d="M21.818 10.1a10 10 0 0 1 0 3.8"/><path d="M3.721 6.391a10 10 0 0 1 2.7-2.69"/><path d="M6.391 20.279a10 10 0 0 1-2.69-2.7"/>',
   loaded: '<circle cx="12" cy="12" r="10"/>',
   used: '<circle cx="12" cy="12" r="10"/><path d="m16 9-5.5 5.5L8 12"/>',
@@ -23,7 +77,7 @@ const PATHS = {
     '<path d="M10.733 5.076a10.744 10.744 0 0 1 11.205 6.575 1 1 0 0 1 0 .696 10.8 10.8 0 0 1-1.444 2.49"/><path d="M14.084 14.158a3 3 0 0 1-4.242-4.242"/><path d="M17.479 17.499a10.75 10.75 0 0 1-15.417-5.151 1 1 0 0 1 0-.696 10.75 10.75 0 0 1 4.446-5.143"/><path d="m2 2 20 20"/>',
   close: '<path d="M18 6 6 18"/><path d="m6 6 12 12"/>',
 }; // Lucide 1.97.0, ISC License
-const WORD = {
+const WORD: Record<State, string> = {
   none: "Not loaded",
   unsure: "Can't tell",
   loaded: "Loaded",
@@ -31,15 +85,15 @@ const WORD = {
   caught: "Error, handled",
   failed: "Failed",
 };
-const RANK = ["none", "unsure", "loaded", "used", "caught", "failed"];
-const URLS = { "/": "index.html" };
+const RANK: State[] = ["none", "unsure", "loaded", "used", "caught", "failed"];
+const URLS: Record<string, string> = { "/": "index.html" };
 
-const icon = (name) => {
+const icon = (name: string) => {
   const s = el("span", "", `icon i-${name}`);
   s.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${PATHS[name]}</svg>`;
   return s;
 };
-const ago = (t) => {
+const ago = (t: number) => {
   const s = Math.max(0, Math.floor((Date.now() - t) / 1000));
   return s < 1
     ? "now"
@@ -49,21 +103,22 @@ const ago = (t) => {
         ? `${Math.floor(s / 60)} min ago`
         : `${Math.floor(s / 3600)} h ago`;
 };
-const clock = (t) =>
+const clock = (t: number) =>
   new Date(t).toLocaleTimeString([], { hour: "numeric", minute: "2-digit", second: "2-digit" });
-const times = (n) => (n === 1 ? "once" : `${n.toLocaleString()} times`);
+const times = (n: number) => (n === 1 ? "once" : `${n.toLocaleString()} times`);
 
 const eyes = globalThis.browserMap;
-let source,
-  all,
-  offset,
-  base = [],
-  since = 0,
-  sinceWords = "since the server started";
-const lost = []; // when a turn failed, as the page itself reports it
-const total = new Map(); // function -> { n, last }, in this device's time
-const nodes = new Map(); // path -> { row, node, ... }
-let openFile;
+/** What the server has told, once it has. Everything below runs after that. */
+let all: MapSnapshot;
+let source: EventSource | undefined;
+let offset: number | undefined;
+let base: number[] = [];
+let since = 0;
+let sinceWords = "since the server started";
+const lost: number[] = []; // when a turn failed, as the page itself reports it
+const total = new Map<number, { n: number; last: number }>(); // by function, in this device's time
+const nodes = new Map<string, NodeRow>(); // by path
+let openFile: (() => void) | undefined;
 
 export function turnLost() {
   lost.push(Date.now());
@@ -75,7 +130,7 @@ export async function callStarted() {
   since = Date.now();
   sinceWords = "since this call started";
   fold(eyes.take());
-  let theirs = [];
+  let theirs: number[] = [];
   try {
     theirs = (await (await fetch("/codemap/counts")).json()).count;
   } catch {
@@ -87,8 +142,8 @@ export async function callStarted() {
   paintAll();
 }
 
-const here = (t) => t + (offset ?? 0); // the server's clock, in this device's time
-function fold(ran, theirs) {
+const here = (t: number) => t + (offset ?? 0); // the server's clock, in this device's time
+function fold(ran: Ran[], theirs = false) {
   for (const [id, n, , last] of ran) {
     const c = total.get(id) ?? { n: 0, last: 0 };
     c.n += n;
@@ -98,68 +153,63 @@ function fold(ran, theirs) {
 }
 
 // ---- what is known about one file
-const byFile = new Map(); // path -> its functions
+const byFile = new Map<string, Numbered[]>(); // its functions, by path
 function index() {
   byFile.clear();
   all.fns.forEach((f, id) => {
     if (f.old) return;
-    f.id = id;
-    if (!byFile.has(f.file)) byFile.set(f.file, []);
-    byFile.get(f.file).push(f);
+    const its = byFile.get(f.file) ?? [];
+    its.push({ ...f, id });
+    byFile.set(f.file, its);
   });
 }
-const ranSince = (id) => {
+const ranSince = (id: number) => {
   const c = total.get(id);
   return c && c.last >= since ? Math.max(1, c.n - (base[id] ?? 0)) : 0;
 };
-const urlFile = (url) => `${all.page}/${URLS[url] ?? url.slice(1)}`;
+const urlFile = (url: string) => `${all.page}/${URLS[url] ?? url.slice(1)}`;
 function errorsNow() {
   const list = [
-    ...all.errors.map((e) => ({ ...e, at: here(e.at), crash: e.crash })),
+    ...all.errors.map((e) => ({ ...e, at: here(e.at) })),
     ...(eyes?.errors ?? []).map((e) => {
-      const by = e.catch === undefined ? undefined : all.catches?.[e.catch];
-      return {
-        ...e,
-        by,
-        from: e.origin ? { file: urlFile(e.origin.url), line: e.origin.line } : by,
-      };
+      const by = e.catch === undefined ? undefined : all.catches[e.catch];
+      const from = e.origin ? { file: urlFile(e.origin.url), line: e.origin.line } : by;
+      return { ...e, by, from };
     }),
-  ].filter((e) => e.at >= since && e.from);
+  ].flatMap(({ from, ...e }): Placed[] => (from && e.at >= since ? [{ ...e, from }] : []));
   for (const when of lost) {
     const e = list.filter((x) => x.at <= when + 300 && x.at > when - 2000 && x.by).at(-1);
     if (e) e.lostTurn = true;
   }
   return list;
 }
-const fnAt = (file, line) =>
+const fnAt = (file: string, line = 0) =>
   (byFile.get(file) ?? [])
     .filter((f) => f.line <= line && f.end >= line)
     .sort((a, b) => a.end - a.line - (b.end - b.line))[0];
 
-function look(path, errors) {
-  const fns = byFile.get(path) ?? [],
-    info = all.files[path],
-    read = all.reads[path],
-    held = all.opened[path];
+function look(path: string, errors: Placed[]): Look {
+  const fns = byFile.get(path) ?? [];
+  const [info, read, held] = [all.files[path], all.reads[path], all.opened[path]];
   const name = path.startsWith(`${all.page}/`) ? path.slice(all.page.length + 1) : undefined;
-  const url = name === "index.html" ? "/" : `/${name}`,
-    fetched = name && eyes?.loaded.get(url),
-    worklet = name && eyes?.worklets.get(url);
+  const url = name === "index.html" ? "/" : `/${name}`;
+  const fetched = name ? eyes?.loaded.get(url) : undefined;
+  const worklet = name ? eyes?.worklets.get(url) : undefined;
   const mine = errors.filter((e) => e.from.file === path);
   const given = all.programs.find((p) => p.given?.some((g) => path.startsWith(`${g}/`)));
-  let last = 0,
-    lastFn,
-    used = 0;
+  let last = 0;
+  let lastFn: Numbered | undefined;
+  let used = 0;
   for (const f of fns) {
     const c = total.get(f.id);
-    if (!ranSince(f.id)) continue;
+    if (!c || !ranSince(f.id)) continue;
     used++;
     if (c.last > last) {
       last = c.last;
       lastFn = f;
     }
   }
-  if (worklet?.at >= since) {
+  if (worklet && worklet.at >= since) {
     last = worklet.at;
     used = used || 1;
   }
@@ -178,8 +228,7 @@ function look(path, errors) {
 }
 
 // ---- drawing the folder
-const tiny = (n) => n.toLocaleString();
-const size = (b) =>
+const size = (b: number) =>
   b < 1000
     ? `${b} bytes`
     : b < 1e6
@@ -187,21 +236,27 @@ const size = (b) =>
       : b < 1e9
         ? `${(b / 1e6).toFixed(0)} MB`
         : `${(b / 1e9).toFixed(1)} GB`;
-const filesIn = (node) => (node.children ? node.children.flatMap(filesIn) : [node.path]);
+const filesIn = (node: TreeNode): string[] =>
+  node.children ? node.children.flatMap(filesIn) : [node.path];
 
-function drawNode(node, depth, open) {
+const newRow = (row: HTMLElement): Shown => ({
+  row,
+  icon: el("span", "", "f-state"),
+  word: el("span", "", "vh"),
+  meta: el("span", "", "f-meta"),
+});
+
+function drawNode(at: TreeNode, depth: number, open: boolean): HTMLElement {
+  let node = at;
   let label = node.name;
   while (node.children?.length === 1 && node.children[0].children) {
     node = node.children[0];
     label += `/${node.name}`;
   } // a folder that only holds a folder shares its line
-  const row = el("button", "", `f-row${node.children ? " f-folder" : ""}`),
-    n = { node, row, state: "" };
+  const row = el("button", "", `f-row${node.children ? " f-folder" : ""}`);
+  const n: NodeRow = { ...newRow(row), node, cells: new Map() };
   row.type = "button";
-  row.style.setProperty("--depth", depth);
-  n.icon = el("span", "", "f-state");
-  n.word = el("span", "", "vh");
-  n.meta = el("span", "", "f-meta");
+  row.style.setProperty("--depth", String(depth));
   row.append(
     ...(node.children ? [icon("chevron")] : []),
     n.icon,
@@ -216,10 +271,10 @@ function drawNode(node, depth, open) {
     const inner = el("div", "", "f-inner");
     inner.append(...node.children.map((c) => drawNode(c, depth + 1, openAtFirst(c))));
     inner.hidden = !open;
-    row.setAttribute("aria-expanded", open);
+    row.setAttribute("aria-expanded", String(open));
     row.onclick = () => {
       inner.hidden = !inner.hidden;
-      row.setAttribute("aria-expanded", !inner.hidden);
+      row.setAttribute("aria-expanded", String(!inner.hidden));
     };
     n.paths = filesIn(node);
     box.append(inner);
@@ -232,11 +287,11 @@ function drawNode(node, depth, open) {
       strip.append(...n.cells.values());
       row.append(strip);
     }
-    row.onclick = () => showFile(node.path);
+    row.onclick = () => void showFile(at.path);
   }
   return box;
 }
-const touched = (node) =>
+const touched = (node: TreeNode) =>
   filesIn(node).some(
     (p) =>
       all.files[p] ||
@@ -245,22 +300,22 @@ const touched = (node) =>
       all.programs.some((x) => x.given?.some((g) => p.startsWith(`${g}/`))),
   );
 const mainOnes = () => all.tree.filter((n) => n.path === "src" || (n.children && touched(n)));
-let drawn;
-const openAtFirst = (node) => !/\/(codemap|models)$/.test(node.path);
+let drawn: number;
+const openAtFirst = (node: TreeNode) => !/\/(codemap|models)$/.test(node.path);
 
 function draw() {
   nodes.clear();
-  const main = mainOnes(),
-    rest = all.tree.filter((n) => !main.includes(n));
+  const main = mainOnes();
+  const rest = all.tree.filter((n) => !main.includes(n));
   drawn = main.length;
-  main.sort((a, b) => (b.path === "src") - (a.path === "src"));
+  main.sort((a, b) => Number(b.path === "src") - Number(a.path === "src"));
   $("f-tree").replaceChildren(
     ...main.map((n) => {
       const box = drawNode(n, 0, n.path !== "certs" && n.path !== "node_modules");
       if (n.path === "node_modules")
         box
           .querySelector(".f-inner")
-          .prepend(
+          ?.prepend(
             el(
               "p",
               "Of the installed packages, only the files that loaded are shown.",
@@ -277,7 +332,7 @@ function draw() {
   );
 }
 
-function put(n, state, hot, meta) {
+function put(n: Shown, state: State, hot: boolean, meta: string) {
   const face = hot && RANK.indexOf(state) < 4 ? "now" : state;
   if (n.face !== face) {
     n.icon.replaceChildren(icon(face));
@@ -300,14 +355,21 @@ function put(n, state, hot, meta) {
 }
 
 function paintAll() {
-  if (!all || !nodes.size) return;
-  const errors = errorsNow(),
-    looks = new Map(),
-    tally = { none: 0, unsure: 0, loaded: 0, used: 0, caught: 0, failed: 0 };
+  if (!nodes.size) return;
+  const errors = errorsNow();
+  const looks = new Map<string, Look>();
+  const tally: Record<State, number> = {
+    none: 0,
+    unsure: 0,
+    loaded: 0,
+    used: 0,
+    caught: 0,
+    failed: 0,
+  };
   for (const [path, n] of nodes) {
     if (n.paths) continue;
-    const l = look(path, errors),
-      hot = Date.now() - l.last < 1000;
+    const l = look(path, errors);
+    const hot = Date.now() - l.last < 1000;
     looks.set(path, l);
     const bad = l.mine.at(-1);
     put(
@@ -315,7 +377,9 @@ function paintAll() {
       l.state,
       hot,
       bad
-        ? `line ${bad.line ?? bad.from.line}`
+        ? bad.from.line
+          ? `line ${bad.from.line}`
+          : "line not known"
         : l.used
           ? `${l.lastFn?.name ?? "sound"} · ${ago(l.last)}`
           : l.held
@@ -327,16 +391,16 @@ function paintAll() {
                 : "",
     );
     for (const [id, cell] of n.cells) {
-      const c = total.get(id),
-        on = ranSince(id) > 0;
-      const now = `${on ? "on" : ""}${on && Date.now() - c.last < 1000 ? " hot" : ""}${l.mine.some((e) => fnAt(path, e.from.line)?.id === id) ? " bad" : ""}`;
+      const on = ranSince(id) > 0;
+      const ago = Date.now() - (total.get(id)?.last ?? 0);
+      const now = `${on ? "on" : ""}${on && ago < 1000 ? " hot" : ""}${l.mine.some((e) => fnAt(path, e.from.line)?.id === id) ? " bad" : ""}`;
       if (cell.className !== now) cell.className = now;
     }
   }
   for (const [path, n] of nodes) {
     if (!n.paths) continue;
-    const inside = n.paths.map((p) => looks.get(p) ?? look(p, errors)),
-      worst = RANK[Math.max(0, ...inside.map((l) => RANK.indexOf(l.state)))];
+    const inside = n.paths.map((p) => looks.get(p) ?? look(p, errors));
+    const worst = RANK[Math.max(0, ...inside.map((l) => RANK.indexOf(l.state)))];
     if (path !== "(rest)")
       put(
         n,
@@ -346,9 +410,9 @@ function paintAll() {
       );
     else put(n, worst, false, "");
   }
-  const rest = new Set(nodes.get("(rest)").paths);
+  const rest = new Set(nodes.get("(rest)")?.paths);
   for (const [path, l] of looks) if (!rest.has(path)) tally[l.state]++;
-  for (const s of RANK) $(`n-${s}`).textContent = tally[s];
+  for (const s of RANK) $(`n-${s}`).textContent = String(tally[s]);
   $("f-since").textContent = `Used and errors count ${sinceWords}.`;
   paintPrograms();
   paintTrail();
@@ -356,15 +420,16 @@ function paintAll() {
 }
 
 // ---- the path just taken: files in the order they ran, newest first
-const trail = [];
-const place = (file) =>
-  file.match(/.*node_modules\/((?:@[^/]+\/)?[^/]+)\//)?.[1] ?? file.split("/").at(-1); // a package counts as one place
-const often = new Map(); // function -> in how many of the last updates it ran
-const steady = new Set();
-function follow(ran, theirs) {
+const trail: Step[] = [];
+const baseName = (path: string) => path.split("/").at(-1) ?? path;
+const place = (file: string) =>
+  file.match(/.*node_modules\/((?:@[^/]+\/)?[^/]+)\//)?.[1] ?? baseName(file); // a package counts as one place
+const often = new Map<number, number>(); // in how many of the last updates a function ran
+const steady = new Set<number>();
+function follow(ran: Ran[], theirs = false) {
   for (const [id] of ran) often.set(id, Math.min(12, (often.get(id) ?? 0) + 2));
   for (const [id, n] of often) {
-    if ((all.fns[id]?.side === "server") !== !!theirs) continue;
+    if ((all.fns[id]?.side === "server") !== theirs) continue;
     if (n >= 8) steady.add(id);
     if (n <= 1) {
       often.delete(id);
@@ -374,8 +439,8 @@ function follow(ran, theirs) {
   for (const [id, n, first] of ran) {
     const f = all.fns[id];
     if (!f || steady.has(id)) continue;
-    const top = trail[0],
-      at = theirs ? here(first) : first;
+    const top = trail[0];
+    const at = theirs ? here(first) : first;
     if (top?.file === place(f.file) && at - top.at < 1500) {
       top.names.set(f.name, (top.names.get(f.name) ?? 0) + n);
       top.at = Math.max(top.at, at);
@@ -388,8 +453,8 @@ function paintTrail() {
   const shown = trail.slice(0, long ? 40 : 5);
   $("f-trail").replaceChildren(
     ...shown.map((t) => {
-      const li = el("li"),
-        names = [...t.names].reverse();
+      const li = el("li");
+      const names = [...t.names].reverse();
       li.append(
         icon(t.side),
         el("b", t.file),
@@ -422,21 +487,21 @@ function paintTrail() {
 }
 
 // ---- programs the map cannot see inside
-const CALLED = {
+const CALLED: Record<string, string> = {
   claude: "Claude Code",
   "127.0.0.1:11434": "Ollama",
   ioreg: "ioreg (graphics load)",
   ps: "ps (processor load)",
   vm_stat: "vm_stat (memory)",
 };
-const called = (p) =>
+const called = (p: Program) =>
   CALLED[p.name] ?? (p.name.startsWith("pi-speech") ? "Speech program" : p.name);
-const bytes = (n) =>
+const bytes = (n: number) =>
   n < 1000 ? `${n} bytes` : n < 1e6 ? `${(n / 1000).toFixed(1)} KB` : `${(n / 1e6).toFixed(1)} MB`;
-const programRows = new Map();
-function lookProgram(p) {
-  const at = here(p.at ?? 0),
-    bad = p.failedAt && here(p.failedAt) >= since;
+const programRows = new Map<string, Shown>();
+function lookProgram(p: Program): { state: State; at: number } {
+  const at = here(p.at ?? 0);
+  const bad = p.failedAt && here(p.failedAt) >= since;
   return {
     state: bad
       ? p.kind === "program"
@@ -451,33 +516,29 @@ function lookProgram(p) {
   };
 }
 function paintPrograms() {
-  const owner = (p) => all.programs.find((x) => x.listens?.includes(p.name));
+  const owner = (p: Program) => all.programs.find((x) => x.listens?.includes(p.name));
   for (const p of all.programs) {
     let n = programRows.get(p.name);
     if (!n) {
       const row = el("button", "", "f-row");
       row.type = "button";
-      row.style.setProperty("--depth", 0);
-      n = {
-        row,
-        icon: el("span", "", "f-state"),
-        word: el("span", "", "vh"),
-        meta: el("span", "", "f-meta"),
-        name: el("span", called(p), "f-name"),
-      };
-      row.append(n.icon, n.word, n.name, icon("hidden"), n.meta);
-      row.onclick = () => showProgram(p.name);
+      row.style.setProperty("--depth", "0");
+      const name = el("span", called(p), "f-name");
+      n = { ...newRow(row), name };
+      row.append(n.icon, n.word, name, icon("hidden"), n.meta);
+      row.onclick = () => showProgram(p);
       programRows.set(p.name, n);
       $("f-programs").append(row);
     }
-    if (owner(p)) n.name.textContent = `${called(owner(p))}, over the network`;
+    const by = owner(p);
+    if (by && n.name) n.name.textContent = `${called(by)}, over the network`;
     const l = lookProgram(p);
     put(
       n,
       l.state,
       Date.now() - l.at < 1000,
       p.failedAt && l.state !== "used"
-        ? p.end
+        ? (p.end ?? "")
         : p.running.length
           ? `running · ${ago(l.at)}`
           : `${times(p.starts)} · ${ago(l.at)}`,
@@ -487,18 +548,19 @@ function paintPrograms() {
 }
 
 // ---- one file, up close
-const facts = (list) => {
+const facts = (list: [name: string, value?: string][]) => {
   const dl = el("dl");
   for (const [k, v] of list) if (v !== undefined && v !== "") dl.append(el("dt", k), el("dd", v));
   return dl;
 };
-function sheet(title, state, fill) {
+const fileSheet = $<HTMLDialogElement>("file-sheet");
+function sheet(title: string, state: State, fill: HTMLElement[]) {
   $("file-title").replaceChildren(icon(state), el("span", title));
   $("file-title").className = `s-${state}`;
   $("file-body").replaceChildren(...fill);
-  if (!$("file-sheet").open) $("file-sheet").showModal();
+  if (!fileSheet.open) fileSheet.showModal();
 }
-const LOADED = (l) =>
+const loadedBy = (l: Look) =>
   [
     l.info && `Node on the server loaded its code at ${clock(here(l.info.at))}.`,
     !l.info && l.read && `The server read it, last at ${clock(here(l.read.at))}.`,
@@ -508,27 +570,32 @@ const LOADED = (l) =>
     .filter(Boolean)
     .join(" ");
 
-async function showFile(path) {
-  const about = el("p", "", "carried"),
-    top = el("div"),
-    list = el("ul", "", "f-fns"),
-    rows = new Map(),
-    name = path.split("/").at(-1);
+async function showFile(path: string) {
+  const about = el("p", "", "carried");
+  const top = el("div");
+  const list = el("ul", "", "f-fns");
+  const rows = new Map<number, Shown>();
   const paint = () => {
-    const l = look(path, errorsNow()),
-      n = nodes.get(path);
+    const l = look(path, errorsNow());
+    const n = nodes.get(path);
     top.replaceChildren(
       ...l.mine
         .slice(-5)
         .reverse()
         .map((e) => {
-          const box = el("div", "", `box ${e.crash || e.lostTurn ? "s-failed" : "s-caught"}`),
-            f = fnAt(path, e.from.line);
+          const box = el("div", "", `box ${e.crash || e.lostTurn ? "s-failed" : "s-caught"}`);
+          const f = fnAt(path, e.from.line);
+          const came = e.from.line
+            ? `Came from line ${e.from.line}${f ? `, in ${f.name}` : ""}`
+            : "Line not known";
+          const caught = e.by
+            ? `Caught by ${baseName(e.by.file)}, line ${e.by.line}${e.by.inside ? `, in ${e.by.inside}` : ""}.`
+            : `Nothing caught it${e.before ? ", and the server stopped" : ""}.`;
           box.append(
             el("b", `${e.kind}: ${e.message}`),
             el(
               "p",
-              `${e.from.line ? `Came from line ${e.from.line}${f ? `, in ${f.name}` : ""}` : "Line not known"}, ${ago(e.at)}. ${e.crash ? `Nothing caught it${e.before ? ", and the server stopped" : ""}.` : `Caught by ${e.by.file.split("/").at(-1)}, line ${e.by.line}${e.by.inside ? `, in ${e.by.inside}` : ""}.`}${e.lostTurn ? " Your turn failed because of it." : ""}`,
+              `${came}, ${ago(e.at)}. ${caught}${e.lostTurn ? " Your turn failed because of it." : ""}`,
               "small",
             ),
           );
@@ -538,7 +605,7 @@ async function showFile(path) {
         ["Now", WORD[l.state]],
         ["Last ran", l.last ? `${l.lastFn?.name ?? "its sound code"}, ${ago(l.last)}` : undefined],
         ["Functions that ran", l.fns.length ? `${l.used} of ${l.fns.length}` : undefined],
-        ["Pieces of sound it sent", l.worklet ? tiny(l.worklet.n) : undefined],
+        ["Pieces of sound it sent", l.worklet ? l.worklet.n.toLocaleString() : undefined],
         [
           "Runs on",
           l.fns.length
@@ -549,11 +616,11 @@ async function showFile(path) {
               ? "This device, on the sound thread"
               : undefined,
         ],
-        ["Size", n && size(n.node.size)],
+        ["Size", n && size(n.node.size ?? 0)],
       ]),
       el(
         "p",
-        LOADED(l) ||
+        loadedBy(l) ||
           (l.given
             ? `The page gave this folder to a program it can't see inside (${called(l.given)}), so whether this file was opened isn't known.`
             : "Nothing has asked for this file."),
@@ -571,29 +638,22 @@ async function showFile(path) {
         : []),
     );
     for (const [id, r] of rows) {
-      const c = total.get(id),
-        k = ranSince(id),
-        bad = l.mine.find((e) => fnAt(path, e.from.line)?.id === id);
+      const at = total.get(id)?.last ?? 0;
+      const k = ranSince(id);
+      const bad = l.mine.find((e) => fnAt(path, e.from.line)?.id === id);
       put(
         r,
         bad ? (bad.crash || bad.lostTurn ? "failed" : "caught") : k ? "used" : "loaded",
-        !!c && Date.now() - c.last < 1000,
-        k ? `${times(k)}, ${ago(c.last)}` : "not run",
+        Date.now() - at < 1000,
+        k ? `${times(k)}, ${ago(at)}` : "not run",
       );
     }
   };
-  for (const f of [...(byFile.get(path) ?? [])].sort(
-    (a, b) =>
-      (ranSince(b.id) ? total.get(b.id).last : 0) - (ranSince(a.id) ? total.get(a.id).last : 0) ||
-      a.line - b.line,
-  )) {
-    const row = el("li"),
-      n = {
-        row,
-        icon: el("span", "", "f-state"),
-        word: el("span", "", "vh"),
-        meta: el("span", "", "f-meta"),
-      };
+  const lastRun = (f: Numbered) => (ranSince(f.id) ? (total.get(f.id)?.last ?? 0) : 0);
+  const byTime = (a: Numbered, b: Numbered) => lastRun(b) - lastRun(a) || a.line - b.line;
+  for (const f of [...(byFile.get(path) ?? [])].sort(byTime)) {
+    const row = el("li");
+    const n = newRow(row);
     row.append(
       n.icon,
       n.word,
@@ -606,7 +666,7 @@ async function showFile(path) {
   }
   openFile = paint;
   paint();
-  sheet(name, look(path, errorsNow()).state, [
+  sheet(baseName(path), look(path, errorsNow()).state, [
     el("p", path, "small"),
     about,
     top,
@@ -617,11 +677,11 @@ async function showFile(path) {
     .catch(() => ({}));
   about.textContent = said.about ?? "";
 }
-function showProgram(name) {
+function showProgram(first: Program) {
   const box = el("div");
   openFile = () => {
-    const p = all.programs.find((x) => x.name === name),
-      l = lookProgram(p);
+    const p = all.programs.find((x) => x.name === first.name) ?? first;
+    const l = lookProgram(p);
     box.replaceChildren(
       p.kind === "program"
         ? facts([
@@ -645,12 +705,11 @@ function showProgram(name) {
     );
   };
   openFile();
-  const p = all.programs.find((x) => x.name === name);
-  sheet(called(p), lookProgram(p).state, [
+  sheet(called(first), lookProgram(first).state, [
     box,
     el(
       "p",
-      p.kind === "program"
+      first.kind === "program"
         ? "The map can't see inside this program. Node says when it starts and ends, and its pipes count what goes in and out. Sound travels over the network, so it isn't in those counts."
         : "The map can't see what happens at the other end. Node says when the page asks, and what it got back.",
       "small",
@@ -658,11 +717,11 @@ function showProgram(name) {
   ]);
 }
 $("file-close").append(icon("close"));
-$("file-close").onclick = () => $("file-sheet").close();
-$("file-sheet").onclick = (e) => {
-  if (e.target === $("file-sheet")) $("file-sheet").close();
+$("file-close").onclick = () => fileSheet.close();
+fileSheet.onclick = (e) => {
+  if (e.target === fileSheet) fileSheet.close();
 };
-$("file-sheet").onclose = () => {
+fileSheet.onclose = () => {
   openFile = undefined;
 };
 $("f-long").onclick = () => {
@@ -685,12 +744,12 @@ for (const s of RANK)
   );
 
 // ---- listening, only while the tab is open
-function hear(m) {
+function hear(m: MapSnapshot | MapUpdate) {
   offset = Math.min(offset ?? Infinity, Date.now() - m.now);
   if (m.t === "all") {
     if (all && all.started !== m.started) {
       say("The server has restarted. Reload this page to follow it.");
-      source.close();
+      source?.close();
       return;
     }
     all = m;
@@ -703,32 +762,32 @@ function hear(m) {
     $("f-body").hidden = false;
   } else {
     const known = all.files;
-    for (const k of ["files", "reads", "opened", "errors", "programs", "fns", "catches"])
-      if (m[k]) all[k] = m[k];
+    const { t, now, ran, ...news } = m;
+    Object.assign(all, news);
     if (m.fns) index();
     if (m.fns || ((m.opened || m.programs) && mainOnes().length !== drawn)) draw();
     if (
       m.files &&
       Object.keys(m.files).some((p) => !known[p] && !nodes.has(p) && !p.startsWith("/"))
     ) {
-      source.close();
+      source?.close();
       return listen();
     } // a file that wasn't on the map yet
-    if (m.ran) {
-      fold(m.ran, true);
-      follow(m.ran, true);
+    if (ran) {
+      fold(ran, true);
+      follow(ran, true);
     }
   }
   tick();
 }
 function tick() {
-  if (!all) return;
+  if (!all || !eyes) return;
   const ran = eyes.take();
   fold(ran);
   follow(ran);
   paintAll();
 }
-function say(text) {
+function say(text: string) {
   $("f-say").textContent = text;
   $("f-say").hidden = !text;
 }
@@ -738,8 +797,8 @@ function listen() {
   source.onerror = () =>
     say(all ? "Lost the server. Trying again…" : "The code map is switched off on this server.");
 }
-let timer;
-export function filesTab(open) {
+let timer: ReturnType<typeof setInterval> | undefined;
+export function filesTab(open: boolean) {
   if (!open || document.hidden) {
     source?.close();
     source = undefined;
