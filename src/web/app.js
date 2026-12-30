@@ -1,4 +1,6 @@
 // The page on your device: the microphone and speaker, and the call to the server.
+import { clearFlow, packet, total } from "./flow.js";
+
 const $ = (id) => document.getElementById(id);
 let brains = {}; // each brain and its models, as the server lists them
 const WHERE = {
@@ -128,13 +130,21 @@ function tab(name) {
     b.setAttribute("aria-pressed", b.dataset.tab === name);
 }
 for (const b of document.querySelectorAll(".tabs button")) b.onclick = () => tab(b.dataset.tab);
-tab("voice");
+tab("flow");
+
+const flow = { packet, total };
 
 function receive(m) {
+  flow[m.t]?.(m);
+  if (m.t === "brain") {
+    $("brain").value = m.brain;
+    pickBrain();
+    if (m.model) $("model").value = m.model;
+  }
   if (m.t === "mind") mind(m);
   if (m.t === "ready") {
     live = true;
-    status(`Listening. Talk now. Thinking: ${m.brain}.`);
+    status("Listening. Talk now.");
     $("go").disabled = false;
   }
   if (m.t === "heard") {
@@ -146,12 +156,13 @@ function receive(m) {
   if (m.t === "sent") {
     const t = turn(m.n);
     t.heard.append(el("b", "You: "), m.latest);
+    const held = m.keepsChat ? "Already in its chat, not sent again" : "Sent again";
     const exact = [
-      `Instructions:\n${m.instructions}`,
+      `Sent now:\n${m.latest}`,
+      `${held}. Instructions:\n${m.instructions}`,
       m.earlier.length
-        ? `Earlier in this call:\n${m.earlier.map((e) => `${e.role}: ${e.content}`).join("\n")}`
+        ? `${held}. Earlier in this call:\n${m.earlier.map((e) => `${e.role}: ${e.content}`).join("\n")}`
         : `Earlier turns in this call: ${m.earlierTurns}`,
-      `Latest words:\n${m.latest}`,
     ];
     t.sent.append(
       el("summary", `Sent to ${m.to}. Tap to see what was sent.`),
@@ -197,6 +208,7 @@ let current;
 async function start() {
   $("go").disabled = true;
   minds.clear();
+  clearFlow();
   $("mind").replaceChildren(el("p", "Starting…", "small"));
   status("Asking for the microphone…");
   try {

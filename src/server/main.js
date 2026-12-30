@@ -13,7 +13,10 @@ const JS = "text/javascript; charset=utf-8";
 const PAGES = {
   "/": ["index.html", "text/html; charset=utf-8"],
   "/app.js": ["app.js", JS],
+  "/flow.js": ["flow.js", JS],
+  "/icons.js": ["icons.js", JS],
   "/mic.js": ["mic.js", JS],
+  "/style.css": ["style.css", "text/css; charset=utf-8"],
 };
 
 const speech = localSpeechServer({ folder: config.speech, env: () => process.env });

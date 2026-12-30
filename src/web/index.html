@@ -1,69 +1,51 @@
 <!doctype html>
-<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<!-- The page itself: its tabs, the Setup text and the sheets that open when you tap. -->
+<html lang="en">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Chatsworth</title>
-<style>
-:root{color-scheme:light dark;--line:#8884;--soft:#8881;--hi:#2a7de1}
-body{font:16px/1.45 system-ui,sans-serif;max-width:1240px;margin:0 auto;padding:16px}
-h1{font-size:22px;margin:0 0 4px}h2{font-size:17px;margin:26px 0 8px}
-button,select,textarea{font:inherit}button{padding:10px 18px;border-radius:8px}
-textarea{width:100%;box-sizing:border-box}
-.box{border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin:8px 0}
-.small{font-size:13px;opacity:.75}
-ol.path{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:6px;padding:0;list-style:none}
-ol.path li{border:1px solid var(--line);border-radius:8px;padding:8px;font-size:13px}
-ol.path li b{display:block;font-size:14px}
-ol.path li.on{border-color:var(--hi);background:#2a7de133}
-meter{width:120px}
-pre{white-space:pre-wrap;background:var(--soft);padding:8px;border-radius:8px;font-size:13px}
-.dropped,.error{font-size:14px}.error{color:#c33}
-dt{font-weight:600;margin-top:6px}dd{margin:0}
-.tabs{display:none;gap:8px;margin:20px 0 0;position:sticky;top:0;background:Canvas;padding:8px 0}
-.tabs button{flex:1}.tabs button[aria-pressed=true]{border-color:var(--hi);background:#2a7de133}
-.panes{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:20px}
-.step{border-top:1px solid var(--line);margin-top:8px;padding-top:6px}.words{margin:4px 0;white-space:pre-wrap;overflow-wrap:anywhere}
-pre{overflow-wrap:anywhere}
-@media(max-width:800px){.tabs{display:flex}.panes{display:block}body[data-tab=voice] #side-mind,body[data-tab=mind] #side-voice{display:none}}
-</style>
+<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)"><meta name="theme-color" content="#0f1420" media="(prefers-color-scheme: dark)">
+<link rel="stylesheet" href="/style.css">
+<body data-tab="flow">
+<header>
 <h1>Chatsworth</h1>
-<p class="small">Talk with a model out loud. The hearing and the speaking run on your own computer.</p>
-
-<p><button id="go">Start call</button> <span id="status">Not in a call.</span> <meter id="level" min="0" max="0.3" value="0" title="What your mic hears"></meter></p>
-<p class="small">The voice is Supertonic 3, under the BigScience Open RAIL-M licence, which bars, among other things, medical advice and imitating a person without consent. Starting a call uses it on those terms.</p>
-
-<div class="box">
-<label>Who thinks: <select id="brain">
-<option value="claude">Claude</option><option value="local">Local model</option><option value="echo">Echo (no model, repeats you)</option></select></label>
-<label> Model: <select id="model"></select></label>
-<p style="margin:8px 0 4px">Instructions the brain gets (change them, then start a new call):</p>
-<textarea id="instructions" rows="4">You are on a voice call. Your reply is read aloud exactly as written, so answer in one or two short spoken sentences, with no lists, links or markup. You have no tools and cannot see the person's files; say so if asked.</textarea>
+<div class="bar"><button id="go">Start call</button>
+<label>Brain <select id="brain"><option value="claude">Claude</option><option value="local">Local model</option><option value="echo">Echo (no model)</option></select></label>
+<label>Model <select id="model"></select></label></div>
+<p id="status">Not in a call.</p><meter id="level" min="0" max="0.3" value="0" title="What your mic hears"></meter>
+</header>
+<nav class="tabs"><button data-tab="flow">Flow</button><button data-tab="voice"><span class="narrow">Voice</span><span class="wide">Side by side</span></button><button data-tab="mind" class="narrow">Brain</button><button data-tab="setup">Setup</button></nav>
+<main>
+<section id="side-flow">
+<div id="flow"><p class="small">Nothing yet. Press Start call, allow the microphone, and talk. Each thing you say becomes a row of icons, and tapping one shows what it carried.</p></div>
+</section>
+<div class="panes">
+<section id="side-voice"><h2>Live voice, newest first</h2><div id="log"><p class="small">Nothing yet.</p></div></section>
+<section id="side-mind"><h2>Inside the brain, newest first</h2>
+<p class="small">What goes into and comes out of the brain. With Claude, that is one chat for the whole call. Claude usually keeps the words of its thinking hidden, so you may see only how much it thought.</p>
+<div id="mind"><p class="small">Nothing yet.</p></div></section>
 </div>
-
+<section id="side-setup">
+<h2>Instructions the brain gets</h2>
+<p class="small">Change them, then start a new call.</p>
+<textarea id="instructions" rows="5">You are on a voice call. Your reply is read aloud exactly as written, so answer in one or two short spoken sentences, with no lists, links or markup. You have no tools and cannot see the person's files; say so if asked.</textarea>
 <h2>Where each step happens</h2>
 <ol class="path">
-<li id="p-mic"><b>1. Your mic</b>This device. Sound goes to the server over your network.</li>
-<li id="p-stt"><b>2. Speech to text</b>Parakeet, on the server.</li>
-<li id="p-brain"><b>3. Thinking</b><span id="where">Claude</span></li>
-<li id="p-tts"><b>4. Text to speech</b>Supertonic, on the server.</li>
-<li id="p-spk"><b>5. Your speaker</b>This device.</li>
+<li id="p-mic"><b>Your mic</b>This device. Sound goes to the server over your network.</li>
+<li id="p-stt"><b>Speech to text</b>Parakeet, on the server.</li>
+<li id="p-brain"><b>Thinking</b><span id="where">Claude</span></li>
+<li id="p-tts"><b>Text to speech</b>Supertonic, on the server.</li>
+<li id="p-spk"><b>Your speaker</b>This device.</li>
 </ol>
-
-<div class="tabs"><button data-tab="voice">Live voice</button><button data-tab="mind">Inside the brain</button></div>
-<div class="panes">
-<section id="side-voice">
-<h2>Live voice, newest first</h2>
-<div id="log"><p class="small">Nothing yet. Press Start call, allow the microphone, and talk. Headphones help.</p></div>
-</section>
-<section id="side-mind">
-<h2>Inside the brain, newest first</h2>
-<p class="small">What goes into and comes out of the brain. With Claude, that is one chat for the whole call. Claude usually keeps the words of its thinking hidden, so you may see only how much it thought.</p>
-<div id="mind"><p class="small">Nothing yet.</p></div>
-</section>
-</div>
-
+<p class="small">The voice is Supertonic 3, under the BigScience Open RAIL-M licence, which bars, among other things, medical advice and imitating a person without consent. Starting a call uses it on those terms. Icons by Lucide, ISC License.</p>
 <h2>Where your words go</h2>
 <ul>
 <li><b>To a model:</b> with Claude picked, the text of what you say goes to Anthropic on your Claude login and counts toward your usage. The audio never leaves your own computers. With a local model or Echo, neither do the words.</li>
 <li><b>Added by Claude Code:</b> besides what is shown per turn, it adds a few lines of its own (today's date, the computer and folder it runs in, your account email). This page cannot show those word for word.</li>
 <li><b>Saved:</b> this page writes no audio or transcript to disk. Reload and the log is gone.</li>
 </ul>
+</section>
+</main>
+<dialog id="sheet"><div class="sheet-head"><h2 id="sheet-title"></h2><button id="sheet-close" aria-label="Close"></button></div><div id="sheet-body"></div></dialog>
 <script type="module" src="/app.js"></script>
+</body>
+</html>
