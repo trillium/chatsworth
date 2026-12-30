@@ -14,7 +14,8 @@
     "type-check": "tsc --noEmit",
     "test": "bun test test",
     "prepare": "husky",
-    "lint": "biome check ."
+    "lint": "biome check .",
+    "spellcheck": "cspell lint --no-must-find-files '**/*.{md,ts}'"
   },
   "dependencies": {
     "typescript": "^5.9.3",
@@ -24,6 +25,7 @@
     "@biomejs/biome": "^2.5.0",
     "@types/bun": "^1.4.0",
     "@types/ws": "^8.18.0",
+    "cspell": "^10.0.0",
     "husky": "^9.1.7",
     "lint-staged": "^15.2.0",
     "playwright": "^1.59.0"
@@ -37,6 +39,7 @@
     "*.ts": [
       "bun scripts/check-no-emoji.mjs",
       "bash scripts/tsc-staged.sh"
-    ]
+    ],
+    "*.md": "cspell lint --no-must-find-files"
   }
 }

@@ -1,0 +1,6 @@
+# Words that cspell does not know, one per line.
+Infinitary
+licence
+licences
+Silero
+Zechner
