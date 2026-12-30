@@ -131,8 +131,14 @@ function claude(model, instructions, watch) {
         (u.cache_read_input_tokens ?? 0);
       watch({
         title: d.is_error ? "Came back with an error" : "Whole reply is back",
-        text: `${d.result ?? ""}\n\nRead ${read} tokens, wrote ${u.output_tokens ?? 0}${hidden ? `, of which ${hidden} were thinking` : ""}.`,
+        text: `${d.result ?? ""}\n\nRead ${read} tokens, ${u.cache_read_input_tokens ?? 0} of them from the cache, wrote ${u.output_tokens ?? 0}${hidden ? `, of which ${hidden} were thinking` : ""}.`,
         raw: show(d),
+        tokens: {
+          read,
+          cached: u.cache_read_input_tokens ?? 0,
+          wrote: u.output_tokens ?? 0,
+          thinking: hidden ?? 0,
+        },
       });
     }
     if (d.type !== "result" || !waiting) return;
@@ -145,6 +151,7 @@ function claude(model, instructions, watch) {
     waiting = undefined;
   });
   return {
+    keepsChat: true,
     label: `Claude (${m}), through Claude Code on the server`,
     context: history,
     reply(text, delta = () => {}) {
@@ -214,6 +221,12 @@ function local(model, instructions, watch) {
             title: "Whole reply is back",
             text: `${reply}\n\nRead ${d.prompt_eval_count ?? 0} tokens, wrote ${d.eval_count ?? 0}.`,
             raw: show(d),
+            tokens: {
+              read: d.prompt_eval_count ?? 0,
+              wrote: d.eval_count ?? 0,
+              perSecond: d.eval_duration ? d.eval_count / (d.eval_duration / 1e9) : 0,
+              loadMs: (d.load_duration ?? 0) / 1e6,
+            },
           });
       }
       history.push({ role: "user", content: text }, { role: "assistant", content: reply });

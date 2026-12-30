@@ -1,75 +1,258 @@
 // One call: browser mic -> speech server -> brain -> speech server -> browser speaker.
+// Every hand-over is sent to the page as a "packet", which it draws as an icon.
 import WebSocket from "ws";
 import { openLocalVoice } from "../speech/voice.ts";
 import { meaningful } from "../speech/words.ts";
 import { BRAINS, makeBrain } from "./brain.js";
 
+const s1 = (ms) => `${(ms / 1000).toFixed(1)} s`;
+
 export function call(browser, speech) {
   let session,
     brain,
+    choice,
     instructions = "",
     turns = 0,
     running = false,
-    lastHeard = "",
+    handled = false,
     speaking;
+  let utterances = 0,
+    utter,
+    silence = 800; // utter: what is being said now
+  let mouth; // the turn being read out
   const queue = [];
-  const send = (message) => browser.readyState === 1 && browser.send(JSON.stringify(message));
+  const send = (m) => browser.readyState === 1 && browser.send(JSON.stringify(m));
   const note = (text, kind = "note") => send({ t: "note", kind, text });
 
-  // The same socket the voice session opens, with a listener that reports what crosses it.
+  function packet(turn, stage, p) {
+    send({ t: "packet", u: turn.u, stage, ...p });
+  }
+  const newUtterance = (start = Date.now()) => ({ u: ++utterances, start });
+
+  function heardFinal(text, ms) {
+    utter ??= newUtterance();
+    const turn = utter;
+    turn.end = Date.now();
+    turn.stopped = Math.max(turn.start, turn.end - silence);
+    packet(turn, "mic", {
+      title: "Your voice",
+      ms: turn.stopped - turn.start,
+      from: turn.start,
+      to: turn.stopped,
+      facts: [
+        ["You spoke for", s1(turn.stopped - turn.start)],
+        ["Went to", "The server, over your network"],
+      ],
+    });
+    packet(turn, "words", {
+      title: "Speech to text",
+      ms: turn.end - turn.stopped,
+      text,
+      from: turn.stopped,
+      to: turn.end,
+      facts: [
+        ["Done by", "Parakeet, on the server"],
+        ["Waited to be sure you'd finished", s1(silence)],
+        ["Extra time to write it down", `${Math.round(ms ?? 0)} ms`],
+      ],
+    });
+    handled = false;
+    // The voice session decides next, in the same moment, whether these words count.
+    setImmediate(() => {
+      if (utter === turn) utter = undefined;
+      if (handled) return;
+      const why = meaningful(text)
+        ? "It sounded like the voice hearing itself."
+        : "There was no real word in it.";
+      packet(turn, "dropped", { title: "Dropped", text: why });
+      note(`Speech to text wrote “${text}”, and it was dropped. ${why}`, "dropped");
+    });
+  }
+
+  function spoke(m) {
+    // what the speaking side reports
+    if (!mouth || m.type !== "done") return;
+    mouth.made += m.ms ?? 0;
+    mouth.audio += m.audioMs ?? 0;
+    mouth.sentences++;
+    const { turn, at } = mouth;
+    packet(turn, "sound", {
+      title: "Text to speech",
+      ms: mouth.made,
+      from: at,
+      to: Date.now(),
+      facts: [
+        ["Done by", "Supertonic, on the server"],
+        ["Sentences", String(mouth.sentences)],
+        ["Made", `${s1(mouth.audio)} of sound in ${s1(mouth.made)}`],
+        ["First sound after", s1((mouth.first ?? Date.now()) - at)],
+      ],
+    });
+    packet(turn, "played", {
+      title: "Played on your device",
+      ms: mouth.audio,
+      facts: [["Lasts", s1(mouth.audio)]],
+    });
+  }
+
   const open = (url, headers) => {
     const socket = new WebSocket(url, { headers });
-    if (url.endsWith("/listen"))
-      socket.on("message", (data) => {
-        let m;
-        try {
-          m = JSON.parse(String(data));
-        } catch {
-          return;
-        }
-        if (m.type !== "final") return;
-        const text = String(m.text ?? "").trim();
-        lastHeard = "";
-        setImmediate(() => {
-          if (lastHeard === text) return;
-          note(
-            `Speech to text wrote “${text}”, and it was dropped: ${meaningful(text) ? "it sounded like the voice hearing itself" : "no real word in it"}.`,
-            "dropped",
-          );
+    const listening = url.endsWith("/listen");
+    socket.on("message", (data, binary) => {
+      if (binary) return;
+      let m;
+      try {
+        m = JSON.parse(String(data));
+      } catch {
+        return;
+      }
+      if (!listening) return spoke(m);
+      if (m.type === "ready" && m.silence) silence = m.silence * 1000;
+      if (m.type === "speech_start") {
+        utter = newUtterance();
+        send({
+          t: "packet",
+          u: utter.u,
+          stage: "mic",
+          title: "Your voice",
+          live: true,
+          facts: [["Now", "Listening to you"]],
         });
-      });
+      }
+      if (m.type === "final") heardFinal(String(m.text ?? "").trim(), m.ms);
+    });
     return socket;
   };
+
+  // Reads out words that no model wrote.
+  function tell(turn, text) {
+    mouth = { turn, at: Date.now(), made: 0, audio: 0, sentences: 0 };
+    session?.sendResult("command", text, true);
+  }
+
+  function useBrain(next) {
+    brain?.close();
+    queue.length = 0;
+    choice = next;
+    const watch = (e) => {
+      send({ t: "mind", n: turns, at: Date.now(), ...e });
+      if (e.tokens && brain?.turn) brain.turn.tokens = e.tokens;
+    };
+    brain = makeBrain({ ...choice, instructions, watch });
+    send({ t: "brain", label: brain.label, brain: choice.brain, model: choice.model });
+  }
+
+  // From your last word to the first sound back.
+  function total(turn, soundAt, who) {
+    if (turn.total || !turn.stopped) return;
+    turn.total = soundAt - turn.stopped;
+    send({
+      t: "total",
+      u: turn.u,
+      ms: turn.total,
+      brainMs: turn.brainMs,
+      firstMs: turn.firstMs,
+      who,
+    });
+  }
 
   async function think() {
     if (running) return;
     running = true;
     while (queue.length && brain) {
-      const { id, request } = queue.shift();
-      const n = ++turns;
-      const started = Date.now();
+      const { id, request, turn } = queue.shift();
+      const mine = brain,
+        n = ++turns,
+        started = Date.now(),
+        earlier = [...mine.context];
+      mine.turn = turn;
       send({
         t: "sent",
         n,
-        to: brain.label,
+        keepsChat: mine.keepsChat,
+        to: mine.label,
         instructions,
-        earlier: [...brain.context],
-        earlierTurns: n - 1,
+        earlier,
+        earlierTurns: earlier.length / 2,
         latest: request,
       });
+      packet(turn, "sent", {
+        title: "Sent to the brain",
+        ms: started - (turn.end ?? started),
+        text: request,
+        facts: [
+          ["To", mine.label],
+          ["Sent now", mine.keepsChat ? "Only these words" : "The whole chat"],
+          [
+            "Earlier turns",
+            mine.keepsChat
+              ? `${earlier.length / 2}, already in its chat`
+              : String(earlier.length / 2),
+          ],
+        ],
+        raw: JSON.stringify(
+          {
+            sentNow: request,
+            [mine.keepsChat ? "alreadyInItsChat" : "alsoSentAgain"]: { instructions, earlier },
+          },
+          null,
+          2,
+        ).slice(0, 8000),
+      });
+      packet(turn, "brain", { title: "Thinking", live: true, facts: [["Done by", mine.label]] });
       try {
         let first;
-        const reply = await brain.reply(request, (piece) => {
+        const reply = await mine.reply(request, (piece) => {
           first ??= Date.now() - started;
           send({ t: "delta", n, piece });
         });
+        if (mine !== brain) continue;
+        const done = Date.now(),
+          k = turn.tokens;
+        turn.brainMs = done - started;
+        turn.firstMs = first ?? turn.brainMs;
+        const facts = [
+          ["Done by", mine.label],
+          ["First words after", s1(turn.firstMs)],
+          ["All of it after", s1(turn.brainMs)],
+        ];
+        if (k?.cached !== undefined)
+          facts.push(
+            ["New tokens read", String(k.read - k.cached)],
+            ["Reread from the cache", String(k.cached)],
+          );
+        else if (k) facts.push(["Tokens read", String(k.read)]);
+        if (k)
+          facts.push([
+            "Tokens written",
+            `${k.wrote}${k.thinking ? `, ${k.thinking} of them thinking` : ""}`,
+          ]);
+        if (k?.perSecond)
+          facts.push(["Writing speed", `${k.perSecond.toFixed(0)} tokens a second`]);
+        if (k?.loadMs > 500) facts.push(["Loading the model", s1(k.loadMs)]);
+        packet(turn, "brain", {
+          title: "Thinking",
+          ms: turn.brainMs,
+          from: started,
+          to: done,
+          facts,
+        });
         const newer = queue.length > 0;
-        send({ t: "reply", n, reply, first, whole: Date.now() - started, newer });
-        if (!newer) speaking = { n, at: Date.now() };
-        session?.sendResult(id, reply, !newer);
+        packet(turn, "reply", {
+          title: "The reply",
+          text: reply,
+          facts: newer ? [["Read out", "No, you had moved on"]] : [],
+        });
+        send({ t: "reply", n, reply, first, whole: turn.brainMs, newer });
+        if (newer) continue;
+        speaking = { n, at: Date.now() };
+        mouth = { turn, at: Date.now(), made: 0, audio: 0, sentences: 0, keep: true };
+        session?.sendResult(id, reply, true);
       } catch (error) {
+        if (mine !== brain) continue;
+        packet(turn, "failed", { title: "The brain failed", text: error.message });
         send({ t: "reply", n, reply: "", error: error.message });
-        session?.sendResult(id, "That did not finish. Something went wrong on my side.", true);
+        tell(turn, "That did not finish. Something went wrong on my side.");
       }
     }
     running = false;
@@ -77,24 +260,34 @@ export function call(browser, speech) {
 
   const events = {
     heard(text) {
-      lastHeard = text;
+      handled = true;
       send({ t: "heard", text });
     },
     said(text) {
-      send({ t: "said", text: text.trim() });
+      if (mouth?.keep) send({ t: "said", text: text.trim() });
     },
     audio(pcm) {
-      if (speaking) {
+      if (mouth && !mouth.first) {
+        mouth.first = Date.now();
+        total(mouth.turn, mouth.first, mouth.keep ? brain?.label : "command");
+      }
+      if (speaking && mouth?.keep) {
         send({ t: "sound", n: speaking.n, ms: Date.now() - speaking.at });
         speaking = undefined;
       }
       if (browser.readyState === 1) browser.send(pcm);
     },
     cut() {
+      if (mouth)
+        packet(mouth.turn, "cut", {
+          title: "You talked over it",
+          text: "The voice stopped so it could hear you.",
+        });
       send({ t: "cut" });
     },
     work(request) {
-      queue.push(request);
+      const turn = utter ?? newUtterance();
+      queue.push({ ...request, turn });
       void think();
     },
     closed(why) {
@@ -106,30 +299,25 @@ export function call(browser, speech) {
   function end() {
     session?.close();
     brain?.close();
-    session = brain = undefined;
+    session = brain = mouth = utter = undefined;
     queue.length = 0;
     send({ t: "ended" });
   }
 
-  async function start(choice) {
+  async function start(m) {
     if (session || brain) return;
-    instructions = String(choice.instructions ?? "").slice(0, 4000);
+    instructions = String(m.instructions ?? "").slice(0, 4000);
     turns = 0;
+    const from = Date.now();
     try {
       note(
         "Starting speech to text and text to speech on the server. The first start takes up to half a minute.",
       );
-      brain = makeBrain({
-        brain: BRAINS[choice.brain] ? choice.brain : "echo",
-        model: choice.model,
-        instructions,
-        watch: (e) => send({ t: "mind", n: turns, at: Date.now(), ...e }),
-      });
-      const server = await speech.ready();
-      const opened = await openLocalVoice({ server, events, open });
+      useBrain({ brain: BRAINS[m.brain] ? m.brain : "echo", model: m.model });
+      const opened = await openLocalVoice({ server: await speech.ready(), events, open });
       if (!brain || browser.readyState !== 1) return opened.close();
       session = opened;
-      send({ t: "ready", brain: brain.label });
+      send({ t: "ready", brain: brain.label, ms: Date.now() - from });
     } catch (error) {
       note(`Could not start: ${error.message}`, "error");
       end();
