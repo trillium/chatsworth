@@ -18,9 +18,12 @@ type Options = {
   act: { start(): void; submit(text: string): void; next(): void; previous(): void };
   /** How much louder the detector hears the microphone. */
   boost: number;
+  /** A sound counted, or was almost clear enough to do something here. */
+  counted: (name: string, did?: ClickAct) => void;
+  almost: (name: string, prob?: number) => void;
 };
 
-export function makeClicks({ send, speak, busy, act, boost }: Options) {
+export function makeClicks({ send, speak, busy, act, boost, counted, almost }: Options) {
   const rules = makeRules(config.clicks.sounds);
   let lastAt = Number.NEGATIVE_INFINITY;
   let draft: string[] = [];
@@ -28,6 +31,7 @@ export function makeClicks({ send, speak, busy, act, boost }: Options) {
   let writing = false; // the last words are still being written down
   let submitNext = false; // and go out as soon as they are
   let timer: NodeJS.Timeout | undefined;
+  let doubt: NodeJS.Timeout | undefined;
 
   const show = () => send({ t: "clicks", state: rules.state(), draft: draft.join(" "), writing });
 
@@ -74,17 +78,25 @@ export function makeClicks({ send, speak, busy, act, boost }: Options) {
     if (!name || !Object.values(config.clicks.sounds).flat().includes(name)) return;
     const did = sound ? rules.hear(sound, t) : undefined;
     if (sound) lastAt = t;
-    else if (t - lastAt < TAIL) return;
+    else if (t - lastAt < TAIL || !rules.matters(name)) return;
     const line = { at: new Date().toISOString(), t, sound, near, power, prob, did };
     mkdirSync(dirname(config.sounds), { recursive: true });
     appendFileSync(config.sounds, `${JSON.stringify(line)}\n`); // for tuning
-    send({ t: "noise", name, near: !sound, power, prob });
+    send({ t: "noise", name, near: !sound, power, prob, did });
+    if (sound) counted(name, did);
+    else almost(name, prob);
     if (did) run(did);
+  }
+  // An "almost" waits a moment, since the sound itself often follows.
+  function listen(one: Heard) {
+    clearTimeout(doubt);
+    if (one.sound) heard(one);
+    else doubt = setTimeout(heard, 350, one);
   }
   const lost = () =>
     send({ t: "note", kind: "error", text: "The click detector isn't running. Use the buttons." });
 
-  const detector = openDetector(heard, lost);
+  const detector = openDetector(listen, lost);
   show();
 
   return {
@@ -115,6 +127,7 @@ export function makeClicks({ send, speak, busy, act, boost }: Options) {
     },
     close() {
       clearTimeout(timer);
+      clearTimeout(doubt);
       detector?.close();
     },
   };

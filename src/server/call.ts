@@ -920,6 +920,11 @@ export function call(browser: WebSocket, speech: LocalSpeechServer) {
           act: byClick,
           speak: (pcm) => opened.sendAudio(pcm),
           busy: () => Boolean(utter),
+          counted: (sound, did) =>
+            misses?.followed({ sound, became: did ?? "nothing" }, Boolean(did)),
+          almost(heard, prob) {
+            misses?.add({ kind: "almost a sound", heard, prob }, Date.now() - 1000);
+          },
           boost: [1, 2, 4, 8].find((n) => n === m.boost) ?? 1,
         });
       send({ t: "ready", brain: strict ? "Deterministic" : thinker.label, ms: Date.now() - from });

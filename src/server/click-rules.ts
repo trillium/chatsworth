@@ -45,6 +45,9 @@ export function makeRules(sounds: Sounds) {
       if (rule) settled[sound] = at + SETTLE;
       return run(rule);
     },
+    /** Whether that sound could do anything here. */
+    matters: (name: string) =>
+      RULES.some((r) => r.from === state && sounds[r.sound].includes(name)),
     /** The same by a button, when that act fits here. */
     press: (act: ClickAct) => run(RULES.find((r) => r.from === state && r.act === act)),
     reset() {

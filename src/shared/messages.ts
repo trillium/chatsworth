@@ -104,7 +104,7 @@ export type ToPage =
   | { t: "heard" | "said"; text: string }
   | { t: "tone"; kind?: ClickAct }
   | { t: "clicks"; state: ClickState; draft: string; writing: boolean }
-  | { t: "noise"; name: string; near: boolean; power?: number; prob?: number }
+  | { t: "noise"; name: string; near: boolean; power?: number; prob?: number; did?: ClickAct }
   | { t: "cut" | "noted" | "miss" | "ended" };
 
 export type ToServer =
