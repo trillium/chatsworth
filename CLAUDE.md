@@ -1,6 +1,6 @@
 # Project instructions
 
-Built on [canon](https://github.com/trillium/canon), without the parts for Next.js, React and Supabase. TypeScript strict, Biome, Bun runtime, pnpm packages. No framework and no build step.
+Built on [canon](https://github.com/trillium/canon), without the parts for Next.js, React and Supabase. TypeScript strict, Biome, Bun runtime, pnpm packages. No framework and no build step. The server makes the style with Tailwind v4 as it is asked for, from `src/web/style.css` and the classes in `src/web`; prefer utilities in the markup, and keep `@layer components` for widgets with many states.
 
 ## Commands
 

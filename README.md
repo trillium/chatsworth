@@ -114,7 +114,7 @@ their own speech with the page's voice. The calls named `parts` and `strict` use
 
 ## Working on it
 
-It is TypeScript with no build step: Bun runs it as it is, and the types come out as the browser asks for a file. pnpm
+It is TypeScript with no build step: Bun runs it as it is, and the types come out as the browser asks for a file. Tailwind makes the style the same way. pnpm
 installs the packages. Commits follow `type(scope): description`, and the hooks check that along with the types, the
 formatting and the spelling. [CLAUDE.md](CLAUDE.md) and [ENFORCEMENT.md](ENFORCEMENT.md) hold the rest.
 

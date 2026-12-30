@@ -33,7 +33,7 @@ function show(m: Miss) {
     el("p", when, "small"),
   );
   if (m.clip) {
-    const play = el("button", " Play what it heard");
+    const play = el("button", " Play what it heard", "inline-flex items-center gap-2");
     play.type = "button";
     play.prepend(icon("play"));
     play.onclick = () => {

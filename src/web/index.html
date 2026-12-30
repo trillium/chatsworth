@@ -7,32 +7,32 @@
 <meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Chatsworth"><meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)"><meta name="theme-color" content="#0f1420" media="(prefers-color-scheme: dark)">
-<link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/files.css">
-<body data-tab="flow">
+<link rel="stylesheet" href="/style.css">
+<body data-tab="flow" class="group/page">
 <header>
 <h1>Chatsworth</h1>
-<div class="bar"><button type="button" id="go">Start call</button>
-<div class="switch" role="group" aria-label="Who hears you"><button type="button" id="to-strict">Commands</button><button type="button" id="to-brain">Claude</button></div>
+<div class="bar"><button type="button" id="go" class="border-hi bg-hi text-paper min-w-[120px] font-semibold">Start call</button>
+<div class="border-line inline-flex overflow-hidden rounded-[10px] border" role="group" aria-label="Who hears you"><button type="button" id="to-strict" class="rounded-[9px] border-0 bg-transparent aria-pressed:bg-hi-soft aria-pressed:font-semibold aria-pressed:inset-ring aria-pressed:inset-ring-hi">Commands</button><button type="button" id="to-brain" class="rounded-[9px] border-0 bg-transparent aria-pressed:bg-hi-soft aria-pressed:font-semibold aria-pressed:inset-ring aria-pressed:inset-ring-hi">Claude</button></div>
 <label>Brain <select id="brain"><option value="claude">Claude</option><option value="local">Local model</option><option value="tiny">Tiny model</option><option value="strict">Deterministic</option><option value="echo">Echo (no model)</option></select></label>
 <label>Model <select id="model"></select></label>
 <label>Listen <select id="listen"><option value="open">Hands-free</option><option value="clicks">With clicks</option></select></label></div>
-<p id="status">Not in a call.</p><meter id="level" min="0" max="0.3" value="0" title="What your mic hears"></meter>
-<section id="clicks" data-state="idle" aria-label="Your words">
-<p class="c-head"><span id="c-icon"></span><b id="c-state">Your words</b> <span id="c-hint"></span></p>
-<textarea id="c-draft" rows="3" aria-label="Your words" readonly placeholder="Your words show here before anything is sent."></textarea>
-<div class="bar" id="c-buttons" hidden><button type="button" id="c-start">Start</button><button type="button" id="c-stop">Stop</button><button type="button" id="c-submit">Submit</button><button type="button" id="c-clear">Clear</button></div>
-<p class="small" id="c-noise" hidden></p>
+<p id="status" class="mt-2.5 mb-1">Not in a call.</p><meter id="level" class="w-40" min="0" max="0.3" value="0" title="What your mic hears"></meter>
+<section id="clicks" data-state="idle" class="border-line data-[state=dictating]:border-hi data-[state=dictating]:bg-hi-soft data-[state=review]:border-warn mt-2.5 grid gap-2 rounded-xl border px-3 py-2.5" aria-label="Your words">
+<p class="my-0 flex items-center gap-2"><span id="c-icon" class="inline-flex"></span><b id="c-state" class="text-xl">Your words</b> <span id="c-hint" class="text-dim"></span></p>
+<textarea id="c-draft" class="text-[17px]" rows="3" aria-label="Your words" readonly placeholder="Your words show here before anything is sent."></textarea>
+<div class="bar" id="c-buttons" hidden><button type="button" id="c-start" class="flex-1 px-2 disabled:opacity-45">Start</button><button type="button" id="c-stop" class="flex-1 px-2 disabled:opacity-45">Stop</button><button type="button" id="c-submit" class="flex-1 px-2 disabled:opacity-45">Submit</button><button type="button" id="c-clear" class="flex-1 px-2 disabled:opacity-45">Clear</button></div>
+<p class="small my-0" id="c-noise" hidden></p>
 </section>
 </header>
-<section class="load" aria-label="How busy the server is">
-<div class="gauge" id="l-cpu"><span>Processor</span><b>–</b><u><i></i></u></div>
-<div class="gauge" id="l-gpu"><span>Graphics</span><b>–</b><u><i></i></u></div>
-<div class="gauge" id="l-mem"><span>Memory</span><b>–</b><u><i></i></u></div>
-<p class="small" id="l-tools">The server's load shows here during a call.</p>
+<section class="wide:gap-x-4 mt-3 grid grid-cols-3 gap-x-2.5 gap-y-1" aria-label="How busy the server is">
+<div class="[&_.icon]:text-dim flex min-w-0 flex-wrap items-center gap-x-1.5 text-[13.5px] [&_.icon_svg]:size-[18px]" id="l-cpu"><span class="wide:inline hidden">Processor</span><b class="ml-auto tabular-nums">–</b><u class="bg-line mt-1 h-1 basis-full overflow-hidden rounded-xs"><i class="bg-hi block h-full w-0 transition-[width] duration-400 motion-reduce:transition-none"></i></u></div>
+<div class="[&_.icon]:text-dim flex min-w-0 flex-wrap items-center gap-x-1.5 text-[13.5px] [&_.icon_svg]:size-[18px]" id="l-gpu"><span class="wide:inline hidden">Graphics</span><b class="ml-auto tabular-nums">–</b><u class="bg-line mt-1 h-1 basis-full overflow-hidden rounded-xs"><i class="bg-hi block h-full w-0 transition-[width] duration-400 motion-reduce:transition-none"></i></u></div>
+<div class="[&_.icon]:text-dim flex min-w-0 flex-wrap items-center gap-x-1.5 text-[13.5px] [&_.icon_svg]:size-[18px]" id="l-mem"><span class="wide:inline hidden">Memory</span><b class="ml-auto tabular-nums">–</b><u class="bg-line mt-1 h-1 basis-full overflow-hidden rounded-xs"><i class="bg-hi block h-full w-0 transition-[width] duration-400 motion-reduce:transition-none"></i></u></div>
+<p class="small col-span-full mt-1 mb-0" id="l-tools">The server's load shows here during a call.</p>
 </section>
-<nav class="tabs"><button type="button" data-tab="flow">Flow</button><button type="button" data-tab="sounds">Sounds</button><button type="button" data-tab="voice"><span class="narrow">Voice</span><span class="wide">Side by side</span></button><button type="button" data-tab="mind" class="narrow">Brain</button><button type="button" data-tab="files">Files</button><button type="button" data-tab="setup">Setup</button></nav>
+<nav class="tabs bg-paper sticky top-0 z-1 flex gap-1.5 pt-3 pb-2.5"><button type="button" data-tab="flow" class="aria-pressed:border-hi aria-pressed:bg-hi-soft flex min-w-0 flex-1 flex-col items-center gap-0.5 px-0.5 py-1.5 text-xs">Flow</button><button type="button" data-tab="sounds" class="aria-pressed:border-hi aria-pressed:bg-hi-soft flex min-w-0 flex-1 flex-col items-center gap-0.5 px-0.5 py-1.5 text-xs">Sounds</button><button type="button" data-tab="voice" class="aria-pressed:border-hi aria-pressed:bg-hi-soft flex min-w-0 flex-1 flex-col items-center gap-0.5 px-0.5 py-1.5 text-xs"><span class="wide:hidden">Voice</span><span class="wide:inline hidden">Side by side</span></button><button type="button" data-tab="mind" class="aria-pressed:border-hi aria-pressed:bg-hi-soft flex min-w-0 flex-1 flex-col items-center gap-0.5 px-0.5 py-1.5 text-xs wide:hidden">Brain</button><button type="button" data-tab="files" class="aria-pressed:border-hi aria-pressed:bg-hi-soft flex min-w-0 flex-1 flex-col items-center gap-0.5 px-0.5 py-1.5 text-xs">Files</button><button type="button" data-tab="setup" class="aria-pressed:border-hi aria-pressed:bg-hi-soft flex min-w-0 flex-1 flex-col items-center gap-0.5 px-0.5 py-1.5 text-xs">Setup</button></nav>
 <main>
-<section id="side-flow">
+<section id="side-flow" class="group-data-[tab=flow]/page:block hidden">
 <div id="flow"><p class="small">Nothing yet. Press Start call, allow the microphone, and talk. Each thing you say becomes a row of icons, and tapping one shows what it carried.</p></div>
 <div id="compare-box" hidden>
 <h2>Brains compared</h2>
@@ -40,13 +40,13 @@
 <p class="small">Middle values. "You waited" runs from your last word to the first sound back. Graphics covers everything running on the server, not only this page. <button type="button" id="forget" class="link">Clear these numbers</button></p>
 </div>
 </section>
-<div class="panes">
-<section id="side-voice"><h2>Live voice, newest first</h2><div id="log"><p class="small">Nothing yet.</p></div></section>
-<section id="side-mind"><h2>Inside the brain, newest first</h2>
+<div class="group-data-[tab=mind]/page:block group-data-[tab=voice]/page:block wide:group-data-[tab=mind]/page:grid wide:group-data-[tab=voice]/page:grid hidden grid-cols-2 gap-5">
+<section id="side-voice" class="max-wide:group-data-[tab=mind]/page:hidden min-w-0"><h2>Live voice, newest first</h2><div id="log"><p class="small">Nothing yet.</p></div></section>
+<section id="side-mind" class="max-wide:group-data-[tab=voice]/page:hidden min-w-0"><h2>Inside the brain, newest first</h2>
 <p class="small">What goes into and comes out of the brain. With Claude, that is one chat for the whole call. Claude usually keeps the words of its thinking hidden, so you may see only how much it thought.</p>
 <div id="mind"><p class="small">Nothing yet.</p></div></section>
 </div>
-<section id="side-files">
+<section id="side-files" class="group-data-[tab=files]/page:block hidden">
 <p id="f-say">Reading the folder on the server…</p>
 <div id="f-body" hidden>
 <ul id="f-legend"></ul>
@@ -63,7 +63,7 @@
 <div id="f-programs"></div>
 </div>
 </section>
-<section id="side-sounds">
+<section id="side-sounds" class="group-data-[tab=sounds]/page:block hidden">
 <h2>Talking with clicks</h2>
 <p class="small">Pick “With clicks” under Listen before you start a call. Your words then count only between Start and Stop, and wait as a draft until you submit them. Say “scratch that” on its own to drop what you said last.</p>
 <p class="small" id="s-none">The buttons do it all. To do it with sounds from your mouth, name a click detector in the settings.</p>
@@ -74,14 +74,14 @@
 <p class="bar"><label>Boost for sounds <select id="boost"><option>1</option><option>2</option><option>4</option><option>8</option></select></label></p>
 <p class="small">The microphone stays on so that it can hear them. Raise the boost if yours show as “almost”: it changes only what the detector hears.</p>
 <h2>Just heard</h2>
-<ol id="s-trail" data-empty="1"><li class="small">Nothing in this visit yet.</li></ol>
+<ol id="s-trail" class="[&>li]:border-line [&>li]:border-b [&>li]:py-1.5" data-empty="1"><li class="small">Nothing in this visit yet.</li></ol>
 </div>
 <h2>What it did not understand</h2>
 <p class="small" id="s-not-kept">Not kept. To keep the words and sounds that did nothing, with a clip of each, turn on keepMisses in the settings.</p>
 <p class="small" id="s-kept" hidden>Words that matched no command, and sounds that were almost clear enough. Each is saved on the server with its sound and with what you did next.</p>
 <div id="s-misses"></div>
 </section>
-<section id="side-setup">
+<section id="side-setup" class="group-data-[tab=setup]/page:block hidden">
 <h2>Commands you can say</h2>
 <p class="small">Said on their own, these run the same way every time. The page matches the words itself, so they never reach the brain or join its chat. Pick Deterministic as the brain, or say “commands only”, and nothing else does anything: other words just get a tone.</p>
 <dl id="commands"></dl>
@@ -96,7 +96,7 @@
 <p class="small">Change them, then start a new call. The page adds one more rule: put %#%# between the parts of a reply, so the voice can stop after each one and wait for “go next”.</p>
 <textarea id="instructions" rows="5">You are on a voice call. Your reply is read aloud exactly as written, so answer in short spoken sentences, with no lists, links or markup. You have no tools and cannot see the person's files; say so if asked.</textarea>
 <h2>Where each step happens</h2>
-<ol class="path">
+<ol class="[&>li]:border-line [&>li.on]:border-hi my-4 [&_b]:block [&>li]:border-l-3 [&>li]:px-3 [&>li]:py-1 [&>li]:text-sm">
 <li id="p-mic"><b>Your mic</b>This device. Sound goes to the server over your network.</li>
 <li id="p-stt"><b>Speech to text</b>Parakeet, on the server.</li>
 <li id="p-brain"><b>Thinking</b><span id="where">Claude</span></li>
@@ -112,8 +112,8 @@
 </ul>
 </section>
 </main>
-<dialog id="sheet"><div class="sheet-head"><h2 id="sheet-title"></h2><button type="button" id="sheet-close" aria-label="Close"></button></div><div id="sheet-body"></div></dialog>
-<dialog id="file-sheet"><div class="sheet-head"><h2 id="file-title"></h2><button type="button" id="file-close" aria-label="Close"></button></div><div id="file-body"></div></dialog>
+<dialog id="sheet"><div class="flex items-center justify-between gap-2.5"><h2 id="sheet-title" class="[&_.icon]:text-hi my-0 flex items-center gap-2.5"></h2><button type="button" id="sheet-close" class="flex min-w-11 items-center justify-center p-2" aria-label="Close"></button></div><div id="sheet-body"></div></dialog>
+<dialog id="file-sheet"><div class="flex items-center justify-between gap-2.5"><h2 id="file-title" class="my-0 flex items-center gap-2.5"></h2><button type="button" id="file-close" class="flex min-w-11 items-center justify-center p-2" aria-label="Close"></button></div><div id="file-body"></div></dialog>
 <script type="module" src="/app.ts"></script>
 </body>
 </html>

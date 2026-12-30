@@ -39,11 +39,15 @@ export function soundName(name: string) {
 }
 
 function drawRow(role: Role) {
-  const row = el("article", "", "s-row");
+  const row = el(
+    "article",
+    "",
+    "border-line my-2 flex gap-3 rounded-xl border p-3 [&>.icon_svg]:size-[30px]",
+  );
   const body = el("div");
-  const head = el("p");
+  const head = el("p", "", "my-0");
   const tally = el("span", "", "small");
-  const says = el("ul");
+  const says = el("ul", "", "mt-1.5 list-disc pl-4.5");
   for (const [when, does] of DOES[role]) {
     const li = el("li");
     li.append(el("b", `${when}: `), does);
@@ -78,11 +82,11 @@ export function heardSound(m: Extract<ToPage, { t: "noise" }>) {
   if (r) {
     r[m.near ? "near" : "heard"]++;
     r.tally.textContent = `heard ${r.heard}${r.near ? `, almost ${r.near}` : ""}`;
-    r.row.classList.remove("lit", "near");
+    r.row.classList.remove("animate-lit", "animate-near");
     void r.row.offsetWidth; // so the same light can run again
-    r.row.classList.add(m.near ? "near" : "lit");
+    r.row.classList.add(m.near ? "animate-near" : "animate-lit");
   }
-  const li = el("li", "", m.near ? "near" : "");
+  const li = el("li", "", m.near ? "text-warn" : "");
   const time = new Date().toLocaleTimeString([], { timeStyle: "medium" });
   li.append(el("span", time, "small"), ` ${text}${loud}${sure}`);
   const trail = $("s-trail");

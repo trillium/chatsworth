@@ -242,7 +242,7 @@ const filesIn = (node: TreeNode): string[] =>
 const newRow = (row: HTMLElement): Shown => ({
   row,
   icon: el("span", "", "f-state"),
-  word: el("span", "", "vh"),
+  word: el("span", "", "sr-only"),
   meta: el("span", "", "f-meta"),
 });
 
@@ -556,7 +556,7 @@ const facts = (list: [name: string, value?: string][]) => {
 const fileSheet = $<HTMLDialogElement>("file-sheet");
 function sheet(title: string, state: State, fill: HTMLElement[]) {
   $("file-title").replaceChildren(icon(state), el("span", title));
-  $("file-title").className = `s-${state}`;
+  $("file-title").className = `s-${state} my-0 flex items-center gap-2.5`;
   $("file-body").replaceChildren(...fill);
   if (!fileSheet.open) fileSheet.showModal();
 }
@@ -571,7 +571,7 @@ const loadedBy = (l: Look) =>
     .join(" ");
 
 async function showFile(path: string) {
-  const about = el("p", "", "carried");
+  const about = el("p", "", "text-[17px] whitespace-pre-wrap wrap-anywhere");
   const top = el("div");
   const list = el("ul", "", "f-fns");
   const rows = new Map<number, Shown>();

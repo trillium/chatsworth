@@ -1,0 +1,137 @@
+/* The Flow tab: the row of icons for each thing you say, and the parts of a reply. */
+@layer components {
+  .line .packet {
+    background: none;
+    border: 0;
+    border-radius: 10px;
+    padding: 0;
+    margin: 0;
+    width: 62px;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    position: relative;
+    font-size: 12px;
+    line-height: 1.3;
+  }
+  .packet .icon {
+    width: 44px;
+    height: 44px;
+    border-radius: 50%;
+    align-items: center;
+    justify-content: center;
+    background: var(--color-soft);
+    border: 1px solid var(--color-line);
+    margin-bottom: 4px;
+    font-size: 15px;
+  }
+  .packet:not(:last-child)::after {
+    content: "";
+    position: absolute;
+    top: 22px;
+    left: calc(50% + 22px);
+    width: 18px;
+    border-top: 2px solid var(--color-line);
+  }
+  .packet .ms {
+    color: var(--color-dim);
+    font-variant-numeric: tabular-nums;
+    min-height: 1.3em;
+  }
+  .packet.live .icon {
+    border-color: var(--color-hi);
+    animation: pulse 1.2s infinite;
+  }
+  .packet.live.is-line .icon,
+  .packet.live.is-asked .icon,
+  .packet.live.is-loading .icon {
+    animation: none;
+    border-style: dashed;
+  }
+  .packet.live.is-line .icon,
+  .packet.live.is-line .ms {
+    border-color: var(--color-warn);
+    color: var(--color-warn);
+  }
+  .packet.open .icon,
+  .packet:hover .icon {
+    border-color: var(--color-hi);
+    background: var(--color-hi-soft);
+  }
+  .packet.slowest .ms {
+    color: var(--color-warn);
+    font-weight: 600;
+  }
+  .packet.dropped .icon,
+  .packet.missed .icon,
+  .packet.cut .icon,
+  .packet.failed .icon {
+    background: var(--color-warn-soft);
+    color: var(--color-warn);
+    border-color: var(--color-warn);
+  }
+  @keyframes pulse {
+    50% {
+      background: var(--color-hi-soft);
+    }
+  }
+  .parts {
+    list-style: none;
+    counter-reset: p;
+    margin: 10px 0 0;
+    padding: 0;
+    display: grid;
+    gap: 6px;
+  }
+  .parts li {
+    counter-increment: p;
+  }
+  .parts button {
+    display: flex;
+    gap: 10px;
+    width: 100%;
+    text-align: left;
+    background: none;
+    color: var(--color-dim);
+    border: 1px solid var(--color-line);
+    border-radius: 10px;
+    padding: 10px 12px;
+    font: inherit;
+    font-size: 15px;
+    line-height: 1.35;
+    min-height: 44px;
+  }
+  .parts button::before {
+    content: counter(p);
+    font-weight: 600;
+  }
+  .parts button[aria-current] {
+    color: var(--color-ink);
+    border-color: var(--color-hi);
+    background: var(--color-hi-soft);
+  }
+  .parts button:disabled {
+    opacity: 1;
+  }
+  @media (max-width: 760px) {
+    .line .packet {
+      width: calc((100vw - 32px) / 7);
+      max-width: 62px;
+    }
+    .packet .icon {
+      width: 40px;
+      height: 40px;
+    }
+    .packet:not(:last-child)::after {
+      top: 20px;
+      left: calc(50% + 20px);
+      width: calc(100% - 40px);
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .packet.live .icon {
+      animation: none;
+    }
+  }
+}

@@ -236,9 +236,9 @@ function mind(m: Extract<ToPage, { t: "mind" }>) {
     minds.set(m.n, known);
   }
   const { box, from } = known;
-  const step = el("div", "", "step");
+  const step = el("div", "", "mt-2 border-t border-line pt-1.5");
   step.append(el("span", `${((m.at - from) / 1000).toFixed(1)} s `, "small"), el("span", m.title));
-  if (m.text) step.append(el("p", m.text, "words"));
+  if (m.text) step.append(el("p", m.text, "my-1 whitespace-pre-wrap wrap-anywhere"));
   if (m.raw) {
     const more = el("details");
     more.append(el("summary", "Exactly as sent or received"), el("pre", m.raw));
@@ -344,7 +344,7 @@ function receive(m: ToPage) {
   if (m.t === "noise") showNoise(m);
   if (m.t === "tone") {
     tone(m.kind);
-    if (!m.kind) add(el("p", "No command matched, so nothing was done.", "dropped"));
+    if (!m.kind) add(el("p", "No command matched, so nothing was done.", "text-sm"));
   }
   if (m.t === "mind") mind(m);
   if (m.t === "ready") {
@@ -385,7 +385,7 @@ function receive(m: ToPage) {
     light("brain", false);
     thinking = false;
     if (m.error) {
-      t.reply.append(el("span", ` Failed: ${m.error}`, "error"));
+      t.reply.append(el("span", ` Failed: ${m.error}`, "text-sm text-warn"));
       return;
     }
     const whole = m.whole ?? 0;
@@ -406,10 +406,11 @@ function receive(m: ToPage) {
   }
   if (m.t === "note") {
     if (!live) status(m.text);
-    add(el("p", m.text, m.kind));
+    add(el("p", m.text, NOTE[m.kind]));
   }
   if (m.t === "ended") stop();
 }
+const NOTE: Record<string, string> = { dropped: "text-sm", error: "text-sm text-warn" };
 const byClick = () => input("listen").value === "clicks";
 const tell = (m: ToServer) => {
   if (socket?.readyState === 1) socket.send(JSON.stringify(m));

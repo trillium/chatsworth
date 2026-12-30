@@ -102,11 +102,11 @@ function row(u: number) {
   const r: Row = {
     u,
     packets: {},
-    box: el("article", "", "turn"),
-    words: el("p", "", "said"),
-    line: el("div", "", "line"),
+    box: el("article", "", "turn border-b border-line pt-3.5 pb-2.5"),
+    words: el("p", "", "said mb-2.5 mt-0 text-[17px]"),
+    line: el("div", "", "line flex flex-wrap gap-y-2.5"),
     parts: el("ol", "", "parts"),
-    total: el("p", "", "small"),
+    total: el("p", "", "small mt-2 mb-0"),
   };
   r.box.append(r.words, r.line, r.parts, r.total);
   $("flow").prepend(r.box);
@@ -233,6 +233,7 @@ const TOOLS: Record<Tool, string> = {
   claude: "Claude Code",
   ollama: "Local models",
 };
+const CARRIED = "text-[17px] whitespace-pre-wrap wrap-anywhere";
 function show(r: Row, p: Shown) {
   open = p;
   draw(r);
@@ -258,8 +259,8 @@ function show(r: Row, p: Shown) {
   }
   $("sheet-title").replaceChildren(icon(p.stage), el("span", phaseOf(p) ?? p.title));
   body.replaceChildren();
-  if (p.live && p.detail) body.append(el("p", p.detail, "carried"));
-  if (p.text) body.append(el("p", p.text, "carried"));
+  if (p.live && p.detail) body.append(el("p", p.detail, CARRIED));
+  if (p.text) body.append(el("p", p.text, CARRIED));
   body.append(list);
   if (p.raw) {
     const more = el("details");

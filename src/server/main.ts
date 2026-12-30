@@ -12,6 +12,7 @@ import { COMMANDS } from "./commands.ts";
 import { config } from "./config.ts";
 import { readClip, readMisses } from "./misses.ts";
 import { KINDS, readNotes } from "./notes.ts";
+import { style } from "./styles.ts";
 import { talon } from "./talon.ts";
 
 const JS = "text/javascript; charset=utf-8";
@@ -26,8 +27,6 @@ const PAGES: Record<string, [file: string, type: string]> = {
   "/icons.ts": ["icons.ts", JS],
   "/mic.ts": ["mic.ts", JS],
   "/files.ts": ["files.ts", JS],
-  "/files.css": ["files.css", "text/css; charset=utf-8"],
-  "/style.css": ["style.css", "text/css; charset=utf-8"],
   "/app.webmanifest": ["app.webmanifest", "application/manifest+json"],
   "/icon-180.png": ["icon-180.png", "image/png"],
   "/icon-192.png": ["icon-192.png", "image/png"],
@@ -60,6 +59,14 @@ function handle(request: IncomingMessage, response: ServerResponse) {
   if (path === "/commands.json") {
     const yours = talon.commands().map(({ id, say, does }) => ({ id, say, does }));
     return json(response, [...COMMANDS, ...yours]);
+  }
+  if (path === "/style.css") {
+    const type = { "content-type": "text/css; charset=utf-8", "cache-control": "no-store" };
+    style().then(
+      (css) => response.writeHead(200, type).end(css),
+      (error) => response.writeHead(500).end(String(error)),
+    );
+    return;
   }
   if (path === "/clicks.json") return json(response, CLICKS);
   if (globalThis.codemap?.answer(path, request, response)) return; // the code map, when it is switched on
