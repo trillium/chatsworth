@@ -1,5 +1,5 @@
 // Lucide icons (lucide-static 1.97.0, ISC License, copyright Lucide Icons and Contributors, https://lucide.dev).
-const PATHS = {
+const PATHS: Record<string, string> = {
   mic: '<path d="M12 19v3" /> <path d="M19 10v2a7 7 0 0 1-14 0v-2" /> <rect x="9" y="2" width="6" height="13" rx="3" />',
   words:
     '<rect width="18" height="14" x="3" y="5" rx="2" ry="2" /> <path d="M7 15h4m4 0h2M7 11h2m4 0h4" />',
@@ -32,7 +32,7 @@ const PATHS = {
   clock:
     '<line x1="10" x2="14" y1="2" y2="2" /> <line x1="12" x2="15" y1="14" y2="11" /> <circle cx="12" cy="14" r="8" />',
 };
-export function icon(name) {
+export function icon(name: string) {
   const box = document.createElement("span");
   box.className = "icon";
   box.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${PATHS[name] ?? ""}</svg>`;

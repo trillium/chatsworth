@@ -1,5 +1,5 @@
 // The Flow view: each thing you say is a row of icons, one for every hand-over. Tap an icon to see what it carried.
-import { icon } from "./icons.js";
+import { icon } from "./icons.ts";
 
 const $ = (id) => document.getElementById(id);
 const el = (tag, text, className) =>

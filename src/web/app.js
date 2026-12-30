@@ -340,7 +340,7 @@ async function start() {
         channelCount: 1,
       },
     });
-    await audio.audioWorklet.addModule("/mic.js");
+    await audio.audioWorklet.addModule("/mic.ts");
     await audio.resume();
     const node = new AudioWorkletNode(audio, "mic");
     const silent = audio.createGain();
