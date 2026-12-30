@@ -3,6 +3,18 @@ import { clearFlow, loadNow, loads, packet, parts, state, total } from "./flow.j
 
 const $ = (id) => document.getElementById(id);
 let brains = {}; // each brain and its models, as the server lists them
+const VOICES = {
+  M1: "Man 1",
+  M2: "Man 2",
+  M3: "Man 3",
+  M4: "Man 4",
+  M5: "Man 5",
+  F1: "Woman 1",
+  F2: "Woman 2",
+  F3: "Woman 3",
+  F4: "Woman 4",
+  F5: "Woman 5",
+};
 const WHERE = {
   claude: "Claude, by way of Claude Code on the server.",
   local: "A local model on the server.",
@@ -24,6 +36,26 @@ fetch("/brains.json")
     brains = list;
     pickBrain();
   });
+for (const [id, start] of [
+  ["voice-talk", "F1"],
+  ["voice-rule", "M1"],
+]) {
+  $(id).replaceChildren(...Object.entries(VOICES).map(([v, name]) => new Option(name, v)));
+  let kept;
+  try {
+    kept = localStorage.getItem(id);
+  } catch {
+    /* private window */
+  }
+  $(id).value = VOICES[kept] ? kept : start;
+  $(id).onchange = () => {
+    try {
+      localStorage.setItem(id, $(id).value);
+    } catch {
+      /* private window */
+    }
+  };
+}
 
 const el = (tag, text, className) =>
   Object.assign(document.createElement(tag), {
@@ -262,6 +294,7 @@ async function start() {
           t: "start",
           brain: $("brain").value,
           model: $("model").value,
+          voices: { talk: $("voice-talk").value, rule: $("voice-rule").value },
           instructions: $("instructions").value,
         }),
       );

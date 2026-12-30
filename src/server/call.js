@@ -31,6 +31,7 @@ export function call(browser, speech) {
     last,
     replayUntil = 0,
     dropping; // mouth: what is being read out; last: the last reply, in parts, with their sound
+  let voices = { talk: "F1", rule: "M1" };
   const queue = [];
   const send = (m) => browser.readyState === 1 && browser.send(JSON.stringify(m));
   const note = (text, kind = "note") => send({ t: "note", kind, text });
@@ -96,7 +97,7 @@ export function call(browser, speech) {
     mouth.made += m.ms ?? 0;
     mouth.audio += m.audioMs ?? 0;
     mouth.sentences++;
-    const { turn, at } = mouth;
+    const { turn, at, part, then } = mouth;
     packet(turn, "sound", {
       title: "Text to speech",
       ms: mouth.made,
@@ -104,6 +105,7 @@ export function call(browser, speech) {
       to: Date.now(),
       facts: [
         ["Done by", "Supertonic, on the server"],
+        ["Voice", part ? `${voices.talk}, conversational` : `${voices.rule}, deterministic`],
         ["Sentences", String(mouth.sentences)],
         ["Made", `${s1(mouth.audio)} of sound in ${s1(mouth.made)}`],
         ["First sound after", s1((mouth.first ?? Date.now()) - at)],
@@ -115,7 +117,6 @@ export function call(browser, speech) {
       facts: [["Lasts", s1(mouth.audio)]],
     });
     loads(turn);
-    const { part, then } = mouth;
     if (!part || mouth.sentences < spokenSentences(part.text).length) return;
     part.whole = true;
     if (then) {
@@ -127,6 +128,22 @@ export function call(browser, speech) {
   const open = (url, headers) => {
     const socket = new WebSocket(url, { headers });
     const listening = url.endsWith("/listen");
+    if (!listening) {
+      // the brain's words in one voice, the page's own in the other
+      const plain = socket.send.bind(socket);
+      socket.send = (data, ...rest) => {
+        const m = typeof data === "string" ? JSON.parse(data) : undefined;
+        plain(
+          m?.type === "speak"
+            ? JSON.stringify({
+                ...m,
+                voice: `supertonic-${mouth?.part ? voices.talk : voices.rule}`,
+              })
+            : data,
+          ...rest,
+        );
+      };
+    }
     socket.on("message", (data, binary) => {
       if (binary) return;
       let m;
@@ -562,6 +579,8 @@ export function call(browser, speech) {
       note(
         "Starting speech to text and text to speech on the server. The first start takes up to half a minute.",
       );
+      const known = /^[MF][1-5]$/;
+      for (const k of ["talk", "rule"]) if (known.test(m.voices?.[k])) voices[k] = m.voices[k];
       useBrain({ brain: BRAINS[m.brain] ? m.brain : "echo", model: m.model });
       const opened = await openLocalVoice({ server: await speech.ready(), events, open });
       if (!brain || browser.readyState !== 1) return opened.close();
