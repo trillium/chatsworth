@@ -5,6 +5,7 @@ import https from "node:https";
 import { WebSocketServer } from "ws";
 import { localSpeechServer } from "../speech/server.ts";
 import { BRAINS } from "./brain.ts";
+import { browserCode } from "./browser-code.ts";
 import { call } from "./call.ts";
 import { COMMANDS } from "./commands.ts";
 import { config } from "./config.ts";
@@ -44,7 +45,8 @@ function handle(request: IncomingMessage, response: ServerResponse) {
   const [file, type] = page;
   response.writeHead(200, { "content-type": type, "cache-control": "no-store" });
   const source = readFileSync(new URL(`../web/${file}`, import.meta.url));
-  response.end(globalThis.codemap?.page(file, String(source)) ?? source);
+  const counted = globalThis.codemap?.page(file, String(source));
+  response.end(counted ?? (file.endsWith(".ts") ? browserCode(String(source)) : source));
 }
 
 const sockets = new WebSocketServer({ noServer: true, maxPayload: 65536 });
