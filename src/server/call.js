@@ -4,7 +4,7 @@ import WebSocket from "ws";
 import { openLocalVoice } from "../speech/voice.ts";
 import { isEcho, meaningful, spokenSentences } from "../speech/words.ts";
 import { BRAINS, makeBrain } from "./brain.js";
-import { commandFor } from "./commands.js";
+import { commandFor } from "./commands.ts";
 import { noteFor, saveNote, takeBack } from "./notes.js";
 import { loadBetween, watchLoad } from "./load.js";
 

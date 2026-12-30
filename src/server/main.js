@@ -6,7 +6,7 @@ import { WebSocketServer } from "ws";
 import { localSpeechServer } from "../speech/server.ts";
 import { BRAINS } from "./brain.js";
 import { call } from "./call.js";
-import { COMMANDS } from "./commands.js";
+import { COMMANDS } from "./commands.ts";
 import { config } from "./config.ts";
 import { KINDS, readNotes } from "./notes.js";
 

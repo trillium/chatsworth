@@ -1,5 +1,7 @@
 // Spoken commands. Matched word for word here, before any model sees them, so the same words always do the same thing.
-export const COMMANDS = [
+import type { Command } from "../shared/messages.ts";
+
+export const COMMANDS: Command[] = [
   {
     id: "next",
     say: ["go next", "next", "next one", "next part", "go forward"],
@@ -69,12 +71,12 @@ export const COMMANDS = [
   },
   { id: "end", say: ["end call", "end the call", "hang up"], does: "Ends the call." },
 ];
-const plain = (text) =>
+const plain = (text: string) =>
   text
     .toLowerCase()
     .replace(/[^a-z0-9 ]+/g, " ")
     .replace(/\b(please)\b/g, " ")
     .replace(/\s+/g, " ")
     .trim();
-const table = new Map(COMMANDS.flatMap((c) => c.say.map((s) => [s, c])));
-export const commandFor = (text) => table.get(plain(text));
+const table = new Map(COMMANDS.flatMap((c) => c.say.map((s) => [s, c] as const)));
+export const commandFor = (text: string) => table.get(plain(text));
