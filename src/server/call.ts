@@ -21,7 +21,8 @@ import type { OpenSocket, VoiceEvents, VoiceSession } from "../speech/session.ts
 import { openLocalVoice } from "../speech/voice.ts";
 import { isEcho, meaningful, spokenSentences } from "../speech/words.ts";
 import { BRAINS, type Brain, BusyError, makeBrain, type State, type Watch } from "./brain.ts";
-import { commandFor } from "./commands.ts";
+import { makeClicks } from "./clicks.ts";
+import { COMMANDS, commandFor } from "./commands.ts";
 import { loadBetween, watchLoad } from "./load.ts";
 import { type NoteStart, noteFor, saveNote, takeBack } from "./notes.ts";
 
@@ -140,6 +141,8 @@ export function call(browser: WebSocket, speech: LocalSpeechServer) {
   let saved: Note | undefined;
   /** What was just said, and what came of it. */
   let recent: { said: string; became: string }[] = [];
+  /** Set when you talk with clicks. */
+  let clicks: ReturnType<typeof makeClicks> | undefined;
   let asked = "";
   /** Whether this brain puts the marks between parts; otherwise each sentence is one. */
   let marks = true;
@@ -777,7 +780,14 @@ export function call(browser: WebSocket, speech: LocalSpeechServer) {
     work(request) {
       if (!handled) return; // an echo of a replay
       const turn = utter ?? newUtterance();
-      route(request.request, turn);
+      if (!clicks) return route(request.request, turn);
+      held = false;
+      packet(turn, "noted", {
+        title: "Added to the draft",
+        text: request.request,
+        facts: [["Sent to a model", "Not until you submit"]],
+      });
+      clicks.words(request.request);
     },
     closed(why) {
       note(`The speech server ended the call (${why}).`, "error");
@@ -822,8 +832,41 @@ export function call(browser: WebSocket, speech: LocalSpeechServer) {
     void think();
   }
 
+  // A turn that a click or a button begins, all at once.
+  function clicked() {
+    const turn = newUtterance();
+    turn.end = turn.stopped = turn.start;
+    return turn;
+  }
+  function step(id: "next" | "previous") {
+    const command = COMMANDS.find((c) => c.id === id);
+    if (!last || !command) return;
+    shush();
+    obey(command, clicked());
+  }
+  const byClick = {
+    start() {
+      shush();
+      queue.length = 0;
+      if (running) dropping = brain?.turn;
+    },
+    submit(text: string) {
+      const turn = clicked();
+      packet(turn, "words", {
+        title: "Your draft",
+        text,
+        facts: [["Submitted with", "A click or a button"]],
+      });
+      route(text, turn);
+    },
+    next: () => step("next"),
+    previous: () => step("previous"),
+  };
+
   function end() {
     closeNote(true);
+    clicks?.close();
+    clicks = undefined;
     session?.close();
     brain?.close();
     session = brain = mouth = last = utter = undefined;
@@ -853,6 +896,14 @@ export function call(browser: WebSocket, speech: LocalSpeechServer) {
       const thinker = thinking();
       if (!thinker || browser.readyState !== 1) return opened.close(); // the call ended meanwhile
       session = opened;
+      if (m.listen === "clicks")
+        clicks = makeClicks({
+          send,
+          act: byClick,
+          speak: (pcm) => opened.sendAudio(pcm),
+          busy: () => Boolean(utter),
+          boost: [1, 2, 4, 8].find((n) => n === m.boost) ?? 1,
+        });
       send({ t: "ready", brain: strict ? "Deterministic" : thinker.label, ms: Date.now() - from });
     } catch (error) {
       note(`Could not start: ${messageOf(error)}`, "error");
@@ -861,7 +912,7 @@ export function call(browser: WebSocket, speech: LocalSpeechServer) {
   }
 
   browser.on("message", (data, binary) => {
-    if (binary) return session?.sendAudio(data as Buffer);
+    if (binary) return clicks ? clicks.audio(data as Buffer) : session?.sendAudio(data as Buffer);
     let m: ToServer;
     try {
       m = JSON.parse(String(data));
@@ -871,6 +922,8 @@ export function call(browser: WebSocket, speech: LocalSpeechServer) {
     if (m.t === "start") void start(m);
     if (m.t === "stop") end();
     if (m.t === "go") tapped(m.i);
+    if (m.t === "press") clicks?.press(m.do);
+    if (m.t === "draft") clicks?.edit(String(m.text).slice(0, 8000));
   });
   browser.on("close", end);
 }
