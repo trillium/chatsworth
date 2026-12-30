@@ -39,6 +39,21 @@ on. Anyone who can open the page can talk to your models, so keep it on a networ
 - **Notes:** in Deterministic, start with "suggestion", "expectation" or "unhappy". Each is one JSON line in
   `data/notes.jsonl`.
 
+## With clicks
+
+Pick **With clicks** under Listen, and your words count only between Start and Stop. They wait as a draft that you can
+edit, add to and submit. Buttons do all of it.
+
+You can also do it with sounds from your mouth, if you have a program that tells them apart. Name it under `clicks` in the
+settings. It gets the microphone's sound on standard input, as 16 kHz 16-bit mono, and prints one JSON object per line:
+
+```json
+{ "t": 4.6, "sound": "cluck", "power": 21, "prob": 0.98 }
+```
+
+`t` is the second of sound it was heard at. Use `near` in place of `sound` for one that was almost clear enough. `power`
+and `prob` are only shown. `clicks.sounds` says which names start, stop and go back.
+
 ## The code map
 
 `pnpm start:map` adds a Files tab that lights up each function of this folder as it runs. See
