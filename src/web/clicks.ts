@@ -5,7 +5,7 @@ import { icon } from "./icons.ts";
 import { heardSound, nameFor, readSounds } from "./sounds.ts";
 
 const box = $("clicks");
-const words = $<HTMLTextAreaElement>("c-draft");
+const field = $<HTMLTextAreaElement>("c-draft");
 const button = (name: string) => $<HTMLButtonElement>(`c-${name}`);
 const BUTTONS = ["start", "stop", "submit", "clear"] as const;
 const PICTURES: Record<ClickState, string> = { idle: "bird", dictating: "mic", review: "noted" };
@@ -38,22 +38,23 @@ export function wordsBox(live: boolean, byClick: boolean) {
   $("c-buttons").hidden = $("c-noise").hidden = !byClick;
   if (live && byClick) return; // the server says where you are
   box.dataset.state = "idle";
-  words.readOnly = true;
+  field.readOnly = true;
   for (const name of BUTTONS) button(name).disabled = true;
   if (live) say("mic", "Listening", "Your words are sent when you pause.");
   else if (byClick) say("bird", "Your words", "Start a call, then press Start or make your sound.");
   else say("mic", "Your words", "Start a call and talk. They are sent when you pause.");
 }
+export const words = () => field.value;
 export const showWords = (text: string) => {
-  words.value = text;
+  field.value = text;
 };
 
 export function showClicks(m: Extract<ToPage, { t: "clicks" }>) {
   box.dataset.state = m.state;
   const hint = m.writing ? "Writing down the last words…" : HINTS[m.state];
   say(PICTURES[m.state], NAMES[m.state], hint);
-  if (m.draft !== words.value) words.value = m.draft;
-  words.readOnly = m.state === "dictating";
+  if (m.draft !== field.value) field.value = m.draft;
+  field.readOnly = m.state === "dictating";
   button("start").textContent = m.state === "review" ? "Add" : "Start";
   button("start").disabled = m.state === "dictating";
   button("stop").disabled = m.state !== "dictating";
@@ -67,5 +68,5 @@ export const showNoise = (m: Extract<ToPage, { t: "noise" }>) => {
 /** Sends what is pressed or typed here. */
 export function connectWords(tell: (m: ToServer) => void) {
   for (const name of BUTTONS) button(name).onclick = () => tell({ t: "press", do: name });
-  words.oninput = () => tell({ t: "draft", text: words.value });
+  field.oninput = () => tell({ t: "draft", text: field.value });
 }

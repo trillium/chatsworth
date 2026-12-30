@@ -14,6 +14,7 @@ import type {
   Trouble,
 } from "../shared/codemap.ts";
 import { $, el } from "./dom.ts";
+import { recall, remember } from "./keep.ts";
 
 /** How much is known of a file, from nothing to trouble. */
 type State = "none" | "unsure" | "loaded" | "used" | "caught" | "failed";
@@ -270,11 +271,13 @@ function drawNode(at: TreeNode, depth: number, open: boolean): HTMLElement {
   if (node.children) {
     const inner = el("div", "", "f-inner");
     inner.append(...node.children.map((c) => drawNode(c, depth + 1, openAtFirst(c))));
-    inner.hidden = !open;
-    row.setAttribute("aria-expanded", String(open));
+    inner.hidden = !(folders[node.path] ?? open);
+    row.setAttribute("aria-expanded", String(!inner.hidden));
     row.onclick = () => {
       inner.hidden = !inner.hidden;
       row.setAttribute("aria-expanded", String(!inner.hidden));
+      folders[node.path] = !inner.hidden;
+      remember("folders", folders);
     };
     n.paths = filesIn(node);
     box.append(inner);
@@ -291,6 +294,7 @@ function drawNode(at: TreeNode, depth: number, open: boolean): HTMLElement {
   }
   return box;
 }
+const folders = recall<Record<string, boolean>>("folders", {}); // the ones you opened or closed
 const touched = (node: TreeNode) =>
   filesIn(node).some(
     (p) =>

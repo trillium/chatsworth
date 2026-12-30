@@ -89,6 +89,10 @@
 <p class="small">In Deterministic, start with one of these and keep talking. A pause of two and a half seconds ends the note. Each is saved as JSON on the server, with what was said just before it, for whoever works on the page.</p>
 <dl id="note-kinds"></dl>
 <div id="notes"></div>
+<h2>When you come back</h2>
+<p><label class="flex items-center gap-2.5"><input type="checkbox" id="carry" checked class="size-5"> Carry on a call you left, within the hour</label></p>
+<p class="small" id="mic-says"></p>
+<p class="small">This browser keeps the page as you left it: your choices, the open tab, a draft, and what was said. <button type="button" id="forget-all" class="link">Forget it all</button></p>
 <h2>Voices</h2>
 <p class="small">One voice for what a brain wrote, another for what the page says by itself. Changes start with the next call.</p>
 <p class="bar"><label>Conversational <select id="voice-talk"></select></label><label>Deterministic <select id="voice-rule"></select></label></p>
@@ -108,7 +112,7 @@
 <ul>
 <li><b>To a model:</b> with Claude picked, the text of what you say goes to Anthropic on your Claude login and counts toward your usage. The audio never leaves your own computers. With a local model or Echo, neither do the words.</li>
 <li><b>Added by Claude Code:</b> besides what is shown per turn, it adds a few lines of its own (today's date, the computer and folder it runs in, your account email). This page cannot show those word for word.</li>
-<li><b>Saved:</b> the notes you leave, the names of the clicks that were heard and, if the settings ask for it, what was not understood with its sound. No other audio or words are written to disk. Reload and the log is gone. Only the timing numbers under Flow stay, in this browser.</li>
+<li><b>Saved:</b> the notes you leave, the names of the clicks that were heard and, if the settings ask for it, what was not understood with its sound. The server writes no other audio or words to disk. This browser keeps the page as you left it, with what was said, until you start a new call or press “Forget it all”.</li>
 </ul>
 </section>
 </main>

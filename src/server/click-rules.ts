@@ -20,8 +20,8 @@ const RULES: Rule[] = [
   { sound: "back", times: 1, from: "idle", to: "idle", act: "previous" },
 ];
 
-export function makeRules(sounds: Sounds) {
-  let state: ClickState = "idle";
+export function makeRules(sounds: Sounds, start: ClickState = "idle") {
+  let state = start;
   let heard: Partial<Record<keyof Sounds, number[]>> = {};
   const settled: Partial<Record<keyof Sounds, number>> = {};
   const roles = Object.keys(sounds) as (keyof Sounds)[];

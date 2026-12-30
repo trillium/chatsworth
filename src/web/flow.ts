@@ -32,7 +32,10 @@ type Row = {
   line: HTMLElement;
   parts: HTMLElement;
   total: HTMLElement;
+  said?: Message<"parts">;
 };
+/** A row as this browser keeps it. */
+export type KeptRow = Pick<Row, "u" | "packets" | "said"> & { words: string; total: string };
 /** How long one turn took. */
 type Timing = {
   id: string;
@@ -91,6 +94,7 @@ let open: Shown | undefined; // the packet shown in the sheet
 
 export function clearFlow() {
   rows.clear();
+  latest = undefined;
   $("flow").replaceChildren(el("p", "Starting…", "small"));
   $<HTMLDialogElement>("sheet").close();
 }
@@ -112,6 +116,29 @@ function row(u: number) {
   $("flow").prepend(r.box);
   rows.set(u, r);
   return r;
+}
+
+const MOST = 30; // rows kept for when you come back
+export const keptFlow = (): KeptRow[] =>
+  [...rows.values()].slice(-MOST).map((r) => ({
+    u: r.u,
+    packets: r.packets,
+    said: r.said,
+    words: r.words.textContent ?? "",
+    total: r.total.textContent ?? "",
+  }));
+/** Shows the rows again. Their parts can be tapped once a call carries them on. */
+export function restoreFlow(kept: KeptRow[]) {
+  for (const { u, packets, said, words, total } of kept) {
+    const r = row(u);
+    for (const p of Object.values(packets)) p.live = false;
+    r.packets = packets;
+    r.words.textContent = words;
+    r.total.textContent = total;
+    draw(r);
+    if (said) parts({ ...said, more: false });
+    for (const b of r.parts.querySelectorAll("button")) b.disabled = true;
+  }
 }
 
 const phaseOf = (p: Shown) => (p.live && p.phase ? PHASE[p.phase] : undefined);
@@ -196,6 +223,7 @@ export function parts(m: Message<"parts">) {
       b.removeAttribute("aria-current");
     }
   latest = r;
+  r.said = m;
   r.parts.replaceChildren(
     ...m.parts.map((text, i) => {
       const li = el("li");

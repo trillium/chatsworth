@@ -453,7 +453,6 @@ export function call(browser: WebSocket, speech: LocalSpeechServer) {
     Object.assign(left.brain.ears, newEars());
     marks = BRAINS[choice.brain].marks !== false;
     instructions = marks ? `${asked}\n\n${FORMAT}` : asked;
-    mode();
     return true;
   }
 
@@ -1070,7 +1069,9 @@ export function call(browser: WebSocket, speech: LocalSpeechServer) {
       }
       const left = parking.take(chat);
       const kept = Boolean(left && carryOn(left, m));
-      if (!kept) setBrain({ brain: isBrain(m.brain) ? m.brain : "echo", model: m.model });
+      send({ t: "chat", kept });
+      if (kept) mode();
+      else setBrain({ brain: isBrain(m.brain) ? m.brain : "echo", model: m.model });
       const opened = await openLocalVoice({ server: await speech.ready(), events, open });
       const thinker = thinking();
       if (!thinker || browser.readyState !== 1) return opened.close(); // the call ended meanwhile
@@ -1091,13 +1092,13 @@ export function call(browser: WebSocket, speech: LocalSpeechServer) {
           almost(heard, prob) {
             misses?.add({ kind: "almost a sound", heard, prob }, Date.now() - 1000);
           },
+          draft: String(m.draft ?? "").slice(0, 8000),
           boost: [1, 2, 4, 8].find((n) => n === m.boost) ?? 1,
         });
       send({
         t: "ready",
         brain: strict ? "Deterministic" : thinker.label,
         ms: Date.now() - from,
-        kept,
       });
       if (kept && last) parts(last);
     } catch (error) {

@@ -8,11 +8,23 @@ import type {
   ToPage,
   ToServer,
 } from "../shared/messages.ts";
-import { connectWords, showClicks, showNoise, showWords, wordsBox } from "./clicks.ts";
+import { connectWords, showClicks, showNoise, showWords, words, wordsBox } from "./clicks.ts";
 import { $, el } from "./dom.ts";
 import { callStarted, filesTab, turnLost } from "./files.ts";
-import { clearFlow, loadNow, loads, packet, parts, state, total } from "./flow.ts";
+import {
+  clearFlow,
+  type KeptRow,
+  keptFlow,
+  loadNow,
+  loads,
+  packet,
+  parts,
+  restoreFlow,
+  state,
+  total,
+} from "./flow.ts";
 import { icon } from "./icons.ts";
+import { forgetAll, keepView, recall, remember } from "./keep.ts";
 import { showMisses } from "./misses.ts";
 
 type Line = {
@@ -29,6 +41,8 @@ const go = $<HTMLButtonElement>("go");
 const input = (id: string) => $<HTMLSelectElement | HTMLTextAreaElement>(id);
 let live = false; // in a call
 let clicking = false; // and by clicks
+let chat = ""; // the name of the chat in this call
+let carrying = false; // it began before this page was last opened
 let brains: Partial<Brains> = {}; // each brain and its models, as the server lists them
 const VOICES: Record<string, string> = {
   M1: "Man 1",
@@ -108,6 +122,7 @@ fetch("/brains.json")
   .then((list) => {
     brains = list;
     pickBrain();
+    keptChoice("model");
   });
 for (const [id, start] of [
   ["voice-talk", "F1"],
@@ -119,10 +134,11 @@ for (const [id, start] of [
   $(id).onchange = () => keepChoice(id);
 }
 
-for (const id of ["listen", "boost"]) {
+for (const id of ["listen", "boost", "instructions"]) {
   keptChoice(id);
   $(id).onchange = () => keepChoice(id);
 }
+$("model").onchange = () => keepChoice("model");
 
 // Short notes, over whatever is playing. Two that fall mean "I didn't get that"; the others go with clicks.
 const TONES: Partial<Record<ClickAct | "missed", number[]>> = {
@@ -155,6 +171,7 @@ const status = (text: string) => {
 
 let socket: WebSocket | undefined;
 let audio: AudioContext | undefined;
+let letGo: (() => void) | undefined; // of the lock that says this tab is in a call
 let stream: MediaStream | undefined;
 let nextTime = 0;
 const playing = new Set<AudioBufferSourceNode>();
@@ -228,7 +245,7 @@ const minds = new Map<number, { box: HTMLElement; from: number }>();
 function mind(m: Extract<ToPage, { t: "mind" }>) {
   let known = minds.get(m.n);
   if (!known) {
-    if (!minds.size) $("mind").replaceChildren();
+    if (!minds.size && !carrying) $("mind").replaceChildren();
     const box = el("div", "", "box");
     box.append(el("b", m.n ? `Turn ${m.n}` : "Before you speak"));
     $("mind").prepend(box);
@@ -252,6 +269,7 @@ function tab(name = "flow") {
   for (const b of tabs) b.setAttribute("aria-pressed", String(b.dataset.tab === name));
   filesTab(name === "files");
   if (name === "sounds") void showMisses();
+  remember("tab", name);
 }
 const PICTURES: Record<string, string> = {
   flow: "flow",
@@ -265,7 +283,7 @@ for (const b of tabs) {
   b.prepend(icon(PICTURES[b.dataset.tab ?? "flow"]));
   b.onclick = () => tab(b.dataset.tab);
 }
-tab();
+tab(recall("tab", "flow"));
 
 let awake: WakeLockSentinel | undefined; // keeps the phone's screen on during a call
 const stayAwake = async () => {
@@ -276,10 +294,11 @@ const stayAwake = async () => {
   }
 };
 document.addEventListener("visibilitychange", () => {
-  if (live && document.visibilityState === "visible") {
+  if (document.hidden) return;
+  if (live) {
     void stayAwake();
     void audio?.resume();
-  }
+  } else void comeBack();
 });
 fetch("/commands.json")
   .then((r) => r.json())
@@ -323,6 +342,7 @@ async function showNotes() {
 void showNotes();
 
 function receive(m: ToPage) {
+  if (m.t === "chat" && carrying && !m.kept) clearTalk(); // it had ended, so this one is new
   if (m.t === "noted") void showNotes();
   if (m.t === "miss") void showMisses();
   if (m.t === "packet") {
@@ -349,9 +369,17 @@ function receive(m: ToPage) {
   if (m.t === "mind") mind(m);
   if (m.t === "ready") {
     live = true;
+    remember("chat", chat);
+    remember("in-call", Date.now());
     wordsBox(live, clicking);
     status(clicking ? "Ready. Start when you like." : "Listening. Talk now.");
     void stayAwake();
+    void navigator.locks?.request(CALL, () => {
+      return new Promise<void>((done) => {
+        letGo = done;
+      });
+    });
+    if (audio?.state !== "running") status("Tap anywhere to go on.");
     go.disabled = false;
   }
   if (m.t === "heard") {
@@ -408,7 +436,7 @@ function receive(m: ToPage) {
     if (!live) status(m.text);
     add(el("p", m.text, NOTE[m.kind]));
   }
-  if (m.t === "ended") stop();
+  if (m.t === "ended") stop(true);
 }
 const NOTE: Record<string, string> = { dropped: "text-sm", error: "text-sm text-warn" };
 const byClick = () => input("listen").value === "clicks";
@@ -422,12 +450,23 @@ $("listen").addEventListener("change", () => {
   if (!live) wordsBox(live, byClick());
 });
 
-async function start() {
-  go.disabled = true;
+// A new chat, or one that has ended: what was shown makes room.
+function clearTalk() {
+  carrying = false;
   minds.clear();
   clearFlow();
   void callStarted();
   $("mind").replaceChildren(el("p", "Starting…", "small"));
+}
+
+async function start() {
+  go.disabled = true;
+  chat = recall("chat", "");
+  carrying = chat !== "";
+  if (!carrying) {
+    chat = Array.from(crypto.getRandomValues(new Uint32Array(3)), (n) => n.toString(36)).join("");
+    clearTalk();
+  }
   status("Asking for the microphone…");
   try {
     if (!navigator.mediaDevices)
@@ -437,7 +476,8 @@ async function start() {
     audio = new AudioContext();
     const clean = !byClick(); // filters made for speech can wipe a click out
     clicking = !clean;
-    showWords("");
+    const draft = clicking && carrying ? words() : "";
+    showWords(draft);
     wordsBox(live, clicking);
     stream = await navigator.mediaDevices.getUserMedia({
       audio: {
@@ -448,7 +488,7 @@ async function start() {
       },
     });
     await audio.audioWorklet.addModule("/mic.ts");
-    await audio.resume();
+    await wake(audio);
     const node = new AudioWorkletNode(audio, "mic");
     const silent = audio.createGain();
     silent.gain.value = 0;
@@ -467,10 +507,12 @@ async function start() {
         model: input("model").value,
         voices: { talk: input("voice-talk").value, rule: input("voice-rule").value },
         instructions: input("instructions").value,
+        chat,
+        draft,
       });
     ws.onmessage = (event) =>
       typeof event.data === "string" ? receive(JSON.parse(event.data)) : play(event.data);
-    ws.onclose = () => stop();
+    ws.onclose = () => lost();
     node.port.onmessage = (event: MessageEvent<ArrayBuffer>) => {
       const samples = new Int16Array(event.data);
       let sum = 0;
@@ -483,12 +525,19 @@ async function start() {
     go.textContent = "Stop call";
     go.disabled = false;
   } catch (error) {
-    stop();
+    stop(true);
     status(`Could not start: ${error instanceof Error ? error.message : error}`);
   }
 }
 
-function stop() {
+/** `over` when the call has ended, and not only this page's part in it. */
+function stop(over: boolean) {
+  if (over) {
+    remember("chat");
+    remember("in-call");
+  }
+  letGo?.();
+  letGo = undefined;
   if (!audio) {
     go.disabled = false;
     return;
@@ -519,4 +568,103 @@ function stop() {
 document.addEventListener("go-part", (e) => {
   if (live) tell({ t: "go", i: (e as CustomEvent<number>).detail });
 });
-go.onclick = () => (audio ? stop() : void start());
+go.onclick = () => (audio ? stop(true) : void start());
+
+// ---- coming back: the page as you left it, and the call if you left one
+
+const AN_HOUR = 60 * 60_000;
+const CALL = "chatsworth-call"; // held by the one tab that is in a call
+const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/** Starts the sound. A browser may want a tap first, and then nothing is heard or sent until there is one. */
+async function wake(sound: AudioContext) {
+  await Promise.race([sound.resume(), pause(800)]);
+  if (sound.state === "running") return;
+  const again = () => void sound.resume();
+  for (const tap of ["pointerdown", "keydown"]) addEventListener(tap, again, { once: true });
+  sound.onstatechange = () => {
+    if (sound.state === "running" && live) status("Listening. Talk now.");
+  };
+}
+
+async function reachable() {
+  try {
+    return (await fetch("/clicks.json", { signal: AbortSignal.timeout(4000) })).ok;
+  } catch {
+    return false;
+  }
+}
+const elsewhere = async () =>
+  (await navigator.locks?.query())?.held?.some(({ name }) => name === CALL) ?? false;
+
+let coming = false;
+/** Carries on the call this browser was in, if it was cut off within the hour. */
+async function comeBack() {
+  const left = recall("in-call", 0);
+  if (coming || audio || !left || document.hidden) return;
+  if (!carry.checked || Date.now() - left > AN_HOUR) return remember("in-call");
+  coming = true;
+  while (!document.hidden && !audio && !(await reachable())) {
+    status("Server unreachable");
+    await pause(3000);
+  }
+  if (!document.hidden && !audio && !(await elsewhere())) await start();
+  coming = false;
+}
+/** The line went dead, without either side ending the call. */
+function lost() {
+  stop(false);
+  status("Server unreachable");
+  setTimeout(comeBack, 1000);
+}
+setInterval(() => {
+  if (live) remember("in-call", Date.now());
+}, 10_000);
+
+const carry = $<HTMLInputElement>("carry");
+carry.checked = recall("carry", true);
+carry.onchange = () => remember("carry", carry.checked);
+
+// Whether this browser will ask for the microphone again. Only the browser can decide that.
+const MIC: Record<string, string> = {
+  granted: "This browser remembers that this page may use the microphone.",
+  prompt: "This browser will ask before it lets the page use the microphone.",
+  denied: "This browser keeps the microphone from this page. You can change that in its settings.",
+};
+navigator.permissions
+  ?.query({ name: "microphone" as PermissionName })
+  .then((mic) => {
+    const say = () => {
+      $("mic-says").textContent = MIC[mic.state];
+    };
+    mic.onchange = say;
+    say();
+  })
+  .catch(() => {}); // it doesn't say
+
+$("forget-all").onclick = () => {
+  stop(true);
+  forgetAll();
+  location.reload();
+};
+
+// What was shown, and where you were in it.
+const MOST = 60; // boxes kept in each list
+for (const id of ["log", "mind"]) {
+  const shown = recall<string>(id, "");
+  if (shown) $(id).innerHTML = shown; // this page's own, saved below
+  if (shown && id === "log") empty = false;
+  keepView(id, () => {
+    while ($(id).children.length > MOST) $(id).lastChild?.remove();
+    return $(id).innerHTML;
+  });
+}
+restoreFlow(recall<KeptRow[]>("flow", []));
+keepView("flow", keptFlow);
+showWords(recall("words", ""));
+keepView("words", words);
+const at = recall("scroll", 0);
+keepView("scroll", () => scrollY);
+for (const ms of [0, 500]) setTimeout(() => at && scrollY < at && scrollTo(0, at), ms); // some of it loads later
+
+void comeBack();

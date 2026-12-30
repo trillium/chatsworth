@@ -16,6 +16,8 @@ type Options = {
   /** Whether words are still being written down. */
   busy: () => boolean;
   act: { start(): void; submit(text: string): void; next(): void; previous(): void };
+  /** Words that were waiting when the page went away. */
+  draft: string;
   /** How much louder the detector hears the microphone. */
   boost: number;
   /** A sound counted, or was almost clear enough to do something here. */
@@ -23,10 +25,11 @@ type Options = {
   almost: (name: string, prob?: number) => void;
 };
 
-export function makeClicks({ send, speak, busy, act, boost, counted, almost }: Options) {
-  const rules = makeRules(config.clicks.sounds);
+export function makeClicks(options: Options) {
+  const { send, speak, busy, act, boost, counted, almost } = options;
+  const rules = makeRules(config.clicks.sounds, options.draft ? "review" : "idle");
   let lastAt = Number.NEGATIVE_INFINITY;
-  let draft: string[] = [];
+  let draft = options.draft ? [options.draft] : [];
   let kept: Buffer[] = [];
   let writing = false; // the last words are still being written down
   let submitNext = false; // and go out as soon as they are

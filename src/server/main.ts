@@ -7,7 +7,7 @@ import type { ClickSetup } from "../shared/messages.ts";
 import { localSpeechServer } from "../speech/server.ts";
 import { BRAINS } from "./brain.ts";
 import { browserCode } from "./browser-code.ts";
-import { call } from "./call.ts";
+import { call, parking } from "./call.ts";
 import { COMMANDS } from "./commands.ts";
 import { config } from "./config.ts";
 import { readClip, readMisses } from "./misses.ts";
@@ -27,6 +27,7 @@ const PAGES: Record<string, [file: string, type: string]> = {
   "/icons.ts": ["icons.ts", JS],
   "/mic.ts": ["mic.ts", JS],
   "/files.ts": ["files.ts", JS],
+  "/keep.ts": ["keep.ts", JS],
   "/app.webmanifest": ["app.webmanifest", "application/manifest+json"],
   "/icon-180.png": ["icon-180.png", "image/png"],
   "/icon-192.png": ["icon-192.png", "image/png"],
@@ -101,5 +102,6 @@ void talon.refresh();
 for (const signal of ["SIGINT", "SIGTERM"])
   process.on(signal, () => {
     speech.close();
+    parking.empty();
     process.exit(0);
   });
