@@ -23,6 +23,11 @@
 <main>
 <section id="side-flow">
 <div id="flow"><p class="small">Nothing yet. Press Start call, allow the microphone, and talk. Each thing you say becomes a row of icons, and tapping one shows what it carried.</p></div>
+<div id="compare-box" hidden>
+<h2>Brains compared</h2>
+<table><thead><tr><th>Brain</th><th>You waited</th><th>Thinking</th><th>Graphics</th><th>Turns</th></tr></thead><tbody id="compare"></tbody></table>
+<p class="small">Middle values. "You waited" runs from your last word to the first sound back. Graphics covers everything running on the server, not only this page. <button id="forget" class="link">Clear these numbers</button></p>
+</div>
 </section>
 <div class="panes">
 <section id="side-voice"><h2>Live voice, newest first</h2><div id="log"><p class="small">Nothing yet.</p></div></section>
@@ -47,7 +52,7 @@
 <ul>
 <li><b>To a model:</b> with Claude picked, the text of what you say goes to Anthropic on your Claude login and counts toward your usage. The audio never leaves your own computers. With a local model or Echo, neither do the words.</li>
 <li><b>Added by Claude Code:</b> besides what is shown per turn, it adds a few lines of its own (today's date, the computer and folder it runs in, your account email). This page cannot show those word for word.</li>
-<li><b>Saved:</b> this page writes no audio or transcript to disk. Reload and the log is gone.</li>
+<li><b>Saved:</b> this page writes no audio or transcript to disk. Reload and the log is gone. Only the timing numbers under Flow stay, in this browser.</li>
 </ul>
 </section>
 </main>

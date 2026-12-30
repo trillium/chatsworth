@@ -105,6 +105,7 @@ export function packet(m) {
 export function total(m) {
   const r = row(m.u);
   r.total.textContent = `${seconds(m.ms)} from your last word to the first sound back.`;
+  if (m.brainMs !== undefined) remember(m);
 }
 
 export function loads(m) {
@@ -112,6 +113,11 @@ export function loads(m) {
   if (!r) return;
   for (const [stage, load] of Object.entries(m.found))
     if (load && r.packets[stage]) r.packets[stage].load = load;
+  const think = m.found.brain;
+  if (think && r.packets.brain) {
+    r.gpu = think.gpu;
+    note(r.u, think);
+  }
   if (open && Object.values(r.packets).includes(open)) show(r, open);
 }
 
@@ -149,6 +155,66 @@ $("sheet").onclose = () => {
   open = undefined;
   for (const r of rows.values()) draw(r);
 };
+
+// Brains side by side. Only the numbers are kept, in this browser.
+const KEY = "chatsworth-times";
+let times = [];
+try {
+  times = JSON.parse(localStorage.getItem(KEY)) ?? [];
+} catch {
+  /* none kept */
+}
+const keep = () => {
+  times = times.slice(-300);
+  try {
+    localStorage.setItem(KEY, JSON.stringify(times));
+  } catch {
+    /* private window */
+  }
+  table();
+};
+const call = Date.now();
+function remember(m) {
+  times.push({ id: `${call}-${m.u}`, who: m.who, total: m.ms, first: m.firstMs, brain: m.brainMs });
+  keep();
+}
+function note(u, load) {
+  const t = times.findLast((x) => x.id === `${call}-${u}`);
+  if (t) {
+    t.gpu = load.gpu;
+    t.cpu = load.cpu;
+    keep();
+  }
+}
+function table() {
+  const middle = (list) => {
+    const s = list.filter((x) => x !== undefined).sort((a, b) => a - b);
+    return s.length ? s[Math.floor(s.length / 2)] : undefined;
+  };
+  const brains = Map.groupBy
+    ? Map.groupBy(times, (t) => t.who)
+    : times.reduce((m, t) => m.set(t.who, [...(m.get(t.who) ?? []), t]), new Map());
+  $("compare").replaceChildren(
+    ...[...brains].map(([who, list]) => {
+      const tr = el("tr"),
+        gpu = middle(list.map((t) => t.gpu));
+      tr.append(
+        el("td", who.replace(/,.*| in Ollama.*/, "")),
+        el("td", seconds(middle(list.map((t) => t.total)))),
+        el("td", seconds(middle(list.map((t) => t.brain)))),
+        el("td", gpu === undefined ? "" : `${gpu.toFixed(0)}%`),
+        el("td", String(list.length)),
+      );
+      return tr;
+    }),
+  );
+  $("compare-box").hidden = !times.length;
+}
+$("forget").onclick = () => {
+  times = [];
+  keep();
+};
+table();
 
 export function loadNow({ now }) {
   const tool = (name) => now.tools[name]?.cores ?? 0;
