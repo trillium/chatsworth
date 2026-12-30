@@ -121,6 +121,8 @@ export type ToServer =
     }
   | { t: "stop" }
   | { t: "go"; i: number }
+  /** Only commands, or `brain` as well, from now on in this call. */
+  | { t: "strict"; on: boolean; brain: string }
   | { t: "press"; do: ClickAct | "clear" }
   | { t: "draft"; text: string };
 

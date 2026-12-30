@@ -401,6 +401,16 @@ export function call(browser: WebSocket, speech: LocalSpeechServer) {
     else if (brain) send({ t: "brain", label: brain.label, ...choice });
   }
 
+  // The switch at the top: the same call and the same chat, with or without a model listening.
+  function setStrict(on: boolean, name: string) {
+    if (on === strict) return;
+    strict = on;
+    if (!on) closeNote(true);
+    if (!on && choice.brain === "echo" && isBrain(name) && name !== "echo")
+      setBrain({ brain: name, model: BRAINS[name].models[0] });
+    else mode();
+  }
+
   // A note stays open for a moment, so a pause for breath doesn't end it.
   function takeNote(turn: Turn, found: NoteStart, said: string) {
     noting = {
@@ -946,6 +956,7 @@ export function call(browser: WebSocket, speech: LocalSpeechServer) {
     if (m.t === "start") void start(m);
     if (m.t === "stop") end();
     if (m.t === "go") tapped(m.i);
+    if (m.t === "strict" && brain) setStrict(Boolean(m.on), m.brain);
     if (m.t === "press") {
       misses?.followed({ button: m.do }, true);
       clicks?.press(m.do);

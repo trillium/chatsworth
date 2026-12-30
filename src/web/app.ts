@@ -25,6 +25,7 @@ type Line = {
 
 const go = $<HTMLButtonElement>("go");
 const input = (id: string) => $<HTMLSelectElement | HTMLTextAreaElement>(id);
+let live = false; // in a call
 let brains: Partial<Brains> = {}; // each brain and its models, as the server lists them
 const VOICES: Record<string, string> = {
   M1: "Man 1",
@@ -46,6 +47,24 @@ const WHERE: Record<string, string> = {
   echo: "Nobody. It repeats you.",
 };
 
+// Choices kept in this browser, where it allows that.
+function keepChoice(id: string) {
+  try {
+    localStorage.setItem(id, input(id).value);
+  } catch {
+    /* private window */
+  }
+}
+function keptChoice(id: string) {
+  const start = input(id).value;
+  try {
+    input(id).value = localStorage.getItem(id) ?? start;
+  } catch {
+    /* private window */
+  }
+  if (!input(id).value) input(id).value = start;
+}
+
 function pickBrain() {
   const brain = input("brain").value;
   const models = brains[brain as BrainId]?.models ?? [];
@@ -54,8 +73,33 @@ function pickBrain() {
   if (label) label.hidden = !models.length;
   $("where").textContent = WHERE[brain];
 }
-$("brain").onchange = pickBrain;
+
+// The switch: Commands answers only what is on the list, and the other side is the brain you last used.
+let other = "claude";
+function showSwitch() {
+  const brain = input("brain").value;
+  if (brain !== "strict") other = brain;
+  const name = $("brain").querySelector(`[value=${other}]`)?.textContent;
+  $("to-brain").textContent = name ?? other;
+  $("to-strict").setAttribute("aria-pressed", String(brain === "strict"));
+  $("to-brain").setAttribute("aria-pressed", String(brain !== "strict"));
+}
+function pickedBrain() {
+  pickBrain();
+  showSwitch();
+  keepChoice("brain");
+}
+const flip = (on: boolean) => {
+  if (live) return tell({ t: "strict", on, brain: other });
+  input("brain").value = on ? "strict" : other;
+  pickedBrain();
+};
+$("to-strict").onclick = () => flip(true);
+$("to-brain").onclick = () => flip(false);
+$("brain").onchange = pickedBrain;
+keptChoice("brain");
 pickBrain();
+showSwitch();
 fetch("/brains.json")
   .then((r) => r.json())
   .then((list) => {
@@ -67,35 +111,14 @@ for (const [id, start] of [
   ["voice-rule", "M1"],
 ]) {
   $(id).replaceChildren(...Object.entries(VOICES).map(([v, name]) => new Option(name, v)));
-  let kept = "";
-  try {
-    kept = localStorage.getItem(id) ?? "";
-  } catch {
-    /* private window */
-  }
-  input(id).value = VOICES[kept] ? kept : start;
-  $(id).onchange = () => {
-    try {
-      localStorage.setItem(id, input(id).value);
-    } catch {
-      /* private window */
-    }
-  };
+  input(id).value = start;
+  keptChoice(id);
+  $(id).onchange = () => keepChoice(id);
 }
 
 for (const id of ["listen", "boost"]) {
-  try {
-    input(id).value = localStorage.getItem(id) ?? input(id).value;
-  } catch {
-    /* private window */
-  }
-  $(id).onchange = () => {
-    try {
-      localStorage.setItem(id, input(id).value);
-    } catch {
-      /* private window */
-    }
-  };
+  keptChoice(id);
+  $(id).onchange = () => keepChoice(id);
 }
 
 // Short notes, over whatever is playing. Two that fall mean "I didn't get that"; the others go with clicks.
@@ -134,7 +157,6 @@ let nextTime = 0;
 const playing = new Set<AudioBufferSourceNode>();
 let turns = new Map<number, Line>();
 let current: Line | undefined; // the turn being read out
-let live = false;
 let empty = true;
 let thinking = false;
 
@@ -299,6 +321,7 @@ function receive(m: ToPage) {
   if (m.t === "brain") {
     input("brain").value = m.brain;
     pickBrain();
+    showSwitch();
     if (m.model) input("model").value = m.model;
   }
   if (m.t === "clicks") showClicks(m);
