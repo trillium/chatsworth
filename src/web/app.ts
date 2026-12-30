@@ -10,6 +10,7 @@ import type {
 } from "../shared/messages.ts";
 import { connectWords, showClicks, showNoise, showWords, words, wordsBox } from "./clicks.ts";
 import { $, el } from "./dom.ts";
+import { signal, signalOf } from "./effects.ts";
 import { callStarted, filesTab, turnLost } from "./files.ts";
 import {
   clearFlow,
@@ -342,6 +343,8 @@ async function showNotes() {
 void showNotes();
 
 function receive(m: ToPage) {
+  const what = signalOf(m);
+  if (what) signal(what);
   if (m.t === "chat" && carrying && !m.kept) clearTalk(); // it had ended, so this one is new
   if (m.t === "noted") void showNotes();
   if (m.t === "miss") void showMisses();

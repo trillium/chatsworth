@@ -30,7 +30,7 @@ const rows = new Map<Role, { row: HTMLElement; tally: HTMLElement; heard: number
 
 const plain = (name = "") => name.charAt(0).toUpperCase() + name.slice(1).replace(/[-_]/g, " ");
 const ROLES = Object.keys(DOES) as Role[];
-const roleOf = (name: string) => ROLES.find((role) => sounds[role].includes(name));
+export const roleOf = (name: string) => ROLES.find((role) => sounds[role].includes(name));
 export const nameFor = (role: Role) => plain(sounds[role][0]);
 /** A sound's name as you would say it, whichever of its names the detector used. */
 export function soundName(name: string) {

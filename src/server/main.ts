@@ -28,6 +28,7 @@ const PAGES: Record<string, [file: string, type: string]> = {
   "/mic.ts": ["mic.ts", JS],
   "/files.ts": ["files.ts", JS],
   "/keep.ts": ["keep.ts", JS],
+  "/effects.ts": ["effects.ts", JS],
   "/app.webmanifest": ["app.webmanifest", "application/manifest+json"],
   "/icon-180.png": ["icon-180.png", "image/png"],
   "/icon-192.png": ["icon-192.png", "image/png"],
