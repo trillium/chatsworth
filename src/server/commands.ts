@@ -1,7 +1,8 @@
 // Spoken commands. Matched word for word here, before any model sees them, so the same words always do the same thing.
 import type { Command } from "../shared/messages.ts";
+import { config } from "./config.ts";
 
-export const COMMANDS: Command[] = [
+const OURS: Command[] = [
   {
     id: "next",
     say: ["go next", "next", "next one", "next part", "go forward"],
@@ -71,6 +72,27 @@ export const COMMANDS: Command[] = [
   },
   { id: "end", say: ["end call", "end the call", "hang up"], does: "Ends the call." },
 ];
+// For a list that one of your programs gave.
+const LISTS: Command[] = [
+  {
+    id: "more",
+    say: ["tell me more", "more about that", "open it", "read it"],
+    does: "Reads the text of the item you are at. It works while a list is being read.",
+    needs: "list",
+  },
+  {
+    id: "back",
+    say: ["back to the list", "go back to the list"],
+    does: "Goes back to the list, where you left it.",
+    needs: "list",
+  },
+];
+const YOURS = config.tools.map(({ say, does }, i): Command => ({ id: `tool ${i}`, say, does }));
+export const COMMANDS: Command[] = [
+  ...OURS,
+  ...(config.tools.some((tool) => tool.reads === "list") ? LISTS : []),
+  ...YOURS,
+];
 /** Words as commands are compared: lower case, no marks, no "please". */
 export const plain = (text: string) =>
   text
@@ -79,5 +101,8 @@ export const plain = (text: string) =>
     .replace(/\b(please)\b/g, " ")
     .replace(/\s+/g, " ")
     .trim();
-const table = new Map(COMMANDS.flatMap((c) => c.say.map((s) => [plain(s), c] as const)));
+// The page's own commands go last, so that none of yours takes their place.
+const table = new Map(
+  COMMANDS.toReversed().flatMap((c) => c.say.map((s) => [plain(s), c] as const)),
+);
 export const commandFor = (text: string) => table.get(plain(text));

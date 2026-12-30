@@ -26,5 +26,21 @@
       "stop": ["tongue-click"],
       "back": ["lip-pop"]
     }
-  }
+  },
+  "tools": [
+    {
+      "say": ["lamp on", "turn on the lamp"],
+      "does": "Turns the lamp on.",
+      "command": ["/path/to/lamp", "on"],
+      "done": "The lamp is on."
+    },
+    {
+      "say": ["read my tasks", "what is open"],
+      "does": "Reads your open tasks, one at a time.",
+      "command": ["/path/to/tasks", "--json"],
+      "reads": "list",
+      "start": "tasks are open",
+      "none": "No tasks are open."
+    }
+  ]
 }

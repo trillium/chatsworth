@@ -8,6 +8,7 @@ export type Stage =
   | "missed"
   | "noted"
   | "command"
+  | "looked"
   | "sent"
   | "brain"
   | "failed"
@@ -126,7 +127,22 @@ export type ToServer =
   | { t: "press"; do: ClickAct | "clear" }
   | { t: "draft"; text: string };
 
-export type Command = { id: string; say: string[]; does: string };
+/** One that `needs` a list counts only while one is being read. */
+export type Command = { id: string; say: string[]; does: string; needs?: "list" };
+/** A program of yours that a command runs. */
+export type Program = {
+  say: string[];
+  does: string;
+  command: string[];
+  /** "list" when it prints a JSON array of { title, description }. */
+  reads?: "list";
+  /** What follows the count: "tasks are open". */
+  start?: string;
+  /** Said when the list is empty. */
+  none?: string;
+  /** Said when it went well, in place of what it printed. */
+  done?: string;
+};
 
 export type NoteKind = "suggestion" | "expectation" | "dissatisfied";
 export type Note = {

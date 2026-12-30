@@ -3,7 +3,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import type { Sounds } from "../shared/messages.ts";
+import type { Program, Sounds } from "../shared/messages.ts";
 
 const ROOT = fileURLToPath(new URL("../..", import.meta.url));
 const FILE = resolve(ROOT, process.env.CHATSWORTH_CONFIG ?? "chatsworth.config.json");
@@ -18,6 +18,7 @@ type Given = {
   ollama?: { url?: string; models?: string[] };
   tiny?: { url?: string; ssh?: string; models?: string[] };
   keepMisses?: boolean;
+  tools?: Program[];
   clicks?: { command?: string[]; sounds?: Partial<Sounds> };
 };
 const given: Given = existsSync(FILE) ? JSON.parse(readFileSync(FILE, "utf8")) : {};
@@ -34,6 +35,7 @@ export const config = {
   claude: { command: "claude", models: ["sonnet", "opus", "haiku"], ...given.claude },
   ollama: { url: "http://127.0.0.1:11434", models: ["qwen3-coder:30b"], ...given.ollama },
   tiny: { url: "http://127.0.0.1:11434", ssh: "", models: ["qwen2.5:0.5b"], ...given.tiny },
+  tools: given.tools ?? [], // none are built in
   clicks: {
     command: given.clicks?.command ?? [], // with none, the page has buttons for the same
     sounds: {

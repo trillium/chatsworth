@@ -10,6 +10,7 @@ import type {
   NoteKind,
   Packet,
   Phase,
+  Program,
   Stage,
   Tokens,
   ToPage,
@@ -24,9 +25,11 @@ import { BRAINS, type Brain, BusyError, makeBrain, type State, type Watch } from
 import { makeClicks } from "./clicks.ts";
 import { almostCommand, closest } from "./closest.ts";
 import { COMMANDS, commandFor } from "./commands.ts";
+import { config } from "./config.ts";
 import { loadBetween, watchLoad } from "./load.ts";
 import { watchMisses } from "./misses.ts";
 import { type NoteStart, noteFor, saveNote, takeBack } from "./notes.ts";
+import { details, type Found, type Item, use } from "./tools.ts";
 
 // The brain puts this between the parts of a reply. The voice reads one part, then waits for "go next".
 export const BREAK = "%#%#";
@@ -36,6 +39,9 @@ const NOTE_MS = 2500; // a pause this long ends a spoken note
 const s1 = (ms: number) => `${(ms / 1000).toFixed(1)} s`;
 const spokenSeconds = (ms: number) => `${(ms / 1000).toFixed(1)} seconds`;
 const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
+const yours = config.tools.length
+  ? ` Of your own, there is ${config.tools.map((tool) => tool.say[0]).join(", ")}.`
+  : "";
 const isBrain = (name: string): name is BrainId => Object.hasOwn(BRAINS, name);
 
 type Choice = { brain: BrainId; model?: string };
@@ -59,6 +65,9 @@ type Turn = {
 type Doing = { at: number; words: number; phase?: Phase; detail?: string };
 type Thinker = Brain & { turn?: Turn; doing?: Doing };
 
+/** A list from one of your programs, and which item's text is being read, if one is. */
+type List = { items: Item[]; parts: string[]; inside?: number };
+
 /** One part of a reply, with its sound once that was made. */
 type Part = { text: string; chunks: Buffer[]; said: string[]; whole?: boolean };
 type Reply = {
@@ -74,6 +83,9 @@ type Reply = {
   total?: number;
   /** After "play all", each part starts the next. */
   all?: boolean;
+  /** Not a brain's words: what one of your programs gave. */
+  own?: boolean;
+  list?: List;
   /** A part asked for before it was written. */
   wanted?: { i: number; turn: Turn };
 };
@@ -143,6 +155,8 @@ export function call(browser: WebSocket, speech: LocalSpeechServer) {
   let saved: Note | undefined;
   /** What was just said, and what came of it. */
   let recent: { said: string; became: string }[] = [];
+  /** The turn that waits for one of your programs. */
+  let looking: Turn | undefined;
   /** Set when what is not understood is kept. */
   let misses: ReturnType<typeof watchMisses>;
   /** Set when you talk with clicks. */
@@ -155,6 +169,9 @@ export function call(browser: WebSocket, speech: LocalSpeechServer) {
   const queue: { request: string; turn: Turn }[] = [];
   const send = (m: ToPage) => browser.readyState === 1 && browser.send(JSON.stringify(m));
   const note = (text: string, kind = "note") => send({ t: "note", kind, text });
+
+  /** The brain's words are in one voice, and everything else in the other. */
+  const inTalk = () => Boolean(mouth?.part && !last?.own);
 
   function packet(turn: Turn, stage: Stage, p: Omit<Packet, "t" | "u" | "stage">) {
     if (!turn.u) return; // a tap, not something said
@@ -226,7 +243,7 @@ export function call(browser: WebSocket, speech: LocalSpeechServer) {
       to: Date.now(),
       facts: [
         ["Done by", "Supertonic, on the server"],
-        ["Voice", part ? `${voices.talk}, conversational` : `${voices.rule}, deterministic`],
+        ["Voice", inTalk() ? `${voices.talk}, conversational` : `${voices.rule}, deterministic`],
         ["Sentences", String(mouth.sentences)],
         ["Made", `${s1(mouth.audio)} of sound in ${s1(mouth.made)}`],
         ["First sound after", s1((mouth.first ?? Date.now()) - at)],
@@ -254,7 +271,7 @@ export function call(browser: WebSocket, speech: LocalSpeechServer) {
       const plain = socket.send.bind(socket) as (data: string | Buffer) => void;
       socket.send = (data: string | Buffer) => {
         const m = typeof data === "string" ? JSON.parse(data) : undefined;
-        const voice = `supertonic-${mouth?.part ? voices.talk : voices.rule}`;
+        const voice = `supertonic-${inTalk() ? voices.talk : voices.rule}`;
         plain(m?.type === "speak" ? JSON.stringify({ ...m, voice }) : data);
       };
     }
@@ -491,6 +508,45 @@ export function call(browser: WebSocket, speech: LocalSpeechServer) {
     send({ t: "cut" });
   }
 
+  // Reads out what a program gave, in parts like a reply. Nothing goes to a model.
+  function readOwn(turn: Turn, texts: string[], list: List, at = 0) {
+    const parts = texts.map((text): Part => ({ text, chunks: [], said: [] }));
+    last = { turn, own: true, list, parts, at, order: [], until: 0, coming: false, brainMs: 0 };
+    playPart(turn, at);
+  }
+  async function runTool(turn: Turn, tool: Program) {
+    looking = turn;
+    queue.length = 0;
+    if (running) dropping = brain?.turn;
+    const from = Date.now();
+    let found: Found | undefined;
+    let why = "";
+    try {
+      found = await use(tool);
+    } catch (error) {
+      why = messageOf(error);
+    }
+    if (looking !== turn || !session) return; // you went on, or the call ended
+    looking = undefined;
+    packet(turn, found ? "looked" : "failed", {
+      title: found ? "Your program answered" : "Your program failed",
+      ms: Date.now() - from,
+      text: found?.parts.join("\n") ?? why,
+      facts: [
+        ["Program", tool.command[0] ?? "None"],
+        ["Sent to a model", "No"],
+      ],
+    });
+    if (!found) return tell(turn, "That did not work. The page shows why.");
+    const { items, parts } = found;
+    if (items) readOwn(turn, parts, { items, parts });
+    else tell(turn, parts.join(" "));
+  }
+  function openItem(turn: Turn, reply: Reply, list: List) {
+    if (list.inside !== undefined) return go(turn, reply.at + 1);
+    readOwn(turn, details(list.items[reply.at]), { ...list, inside: reply.at });
+  }
+
   function obey(command: Command, turn: Turn) {
     packet(turn, "command", {
       title: `Command: ${command.say[0]}`,
@@ -501,6 +557,13 @@ export function call(browser: WebSocket, speech: LocalSpeechServer) {
       ],
     });
     settle();
+    const tool = config.tools[Number(command.id.match(/^tool (\d+)$/)?.[1])];
+    if (tool) return void runTool(turn, tool);
+    if (command.needs && last?.list) {
+      if (command.id === "more") return openItem(turn, last, last.list);
+      const { items, parts, inside = last.at } = last.list;
+      return readOwn(turn, parts, { items, parts }, inside);
+    }
     if (command.id === "next") return go(turn, (last?.at ?? 0) + 1);
     if (command.id === "previous") return go(turn, (last?.at ?? 0) - 1);
     if (command.id === "all") return go(turn, (last?.at ?? 0) + 1, true);
@@ -525,7 +588,7 @@ export function call(browser: WebSocket, speech: LocalSpeechServer) {
     if (command.id === "help")
       return tell(
         turn,
-        "Start with suggestion, expectation, or unhappy to leave a note. You can also say go next, go previous, play all, repeat last, stop, how fast was that, switch to Claude, or end call.",
+        `Start with suggestion, expectation, or unhappy to leave a note. You can also say go next, go previous, play all, repeat last, stop, how fast was that, switch to Claude, or end call.${yours}`,
       );
     if (command.id === "strict") {
       strict = true;
@@ -814,7 +877,9 @@ export function call(browser: WebSocket, speech: LocalSpeechServer) {
 
   // Words that count: a command, a note, or something for the brain.
   function route(said: string, turn: Turn) {
-    const command = commandFor(said);
+    looking = undefined;
+    const match = commandFor(said);
+    const command = match?.needs && !last?.list ? undefined : match;
     const over = held;
     held = false;
     const was = (became: string) => {
