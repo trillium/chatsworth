@@ -1,8 +1,8 @@
 // The page on your device: the microphone and speaker, the call to the server, and the Voice and Brain tabs.
 import { clearFlow, loadNow, loads, packet, parts, state, total } from "./flow.js";
+import { $, el } from "./dom.ts";
 import { callStarted, filesTab, turnLost } from "./files.js";
 
-const $ = (id) => document.getElementById(id);
 let brains = {}; // each brain and its models, as the server lists them
 const VOICES = {
   M1: "Man 1",
@@ -78,11 +78,6 @@ function tone() {
   }
 }
 
-const el = (tag, text, className) =>
-  Object.assign(document.createElement(tag), {
-    textContent: text ?? "",
-    className: className ?? "",
-  });
 const light = (id, on) => $(`p-${id}`).classList.toggle("on", on);
 const status = (text) => {
   $("status").textContent = text;

@@ -1,5 +1,7 @@
 // The Files tab: this page's real folder, lit up by what its code is doing.
 // The server's side comes from /codemap/live, this device's side from codemap/browser.js. It does not count itself.
+import { $, el } from "./dom.ts";
+
 const PATHS = {
   none: '<path d="M10.1 2.182a10 10 0 0 1 3.8 0"/><path d="M13.9 21.818a10 10 0 0 1-3.8 0"/><path d="M17.609 3.721a10 10 0 0 1 2.69 2.7"/><path d="M2.182 13.9a10 10 0 0 1 0-3.8"/><path d="M20.279 17.609a10 10 0 0 1-2.7 2.69"/><path d="M21.818 10.1a10 10 0 0 1 0 3.8"/><path d="M3.721 6.391a10 10 0 0 1 2.7-2.69"/><path d="M6.391 20.279a10 10 0 0 1-2.69-2.7"/>',
   loaded: '<circle cx="12" cy="12" r="10"/>',
@@ -32,12 +34,6 @@ const WORD = {
 const RANK = ["none", "unsure", "loaded", "used", "caught", "failed"];
 const URLS = { "/": "index.html" };
 
-const $ = (id) => document.getElementById(id);
-const el = (tag, text, className) =>
-  Object.assign(document.createElement(tag), {
-    textContent: text ?? "",
-    className: className ?? "",
-  });
 const icon = (name) => {
   const s = el("span", "", `icon i-${name}`);
   s.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${PATHS[name]}</svg>`;
