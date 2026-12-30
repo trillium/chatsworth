@@ -14,40 +14,64 @@ export const BRAINS = {
   echo: { name: "Echo (no model)", models: [] },
 };
 
-export function makeBrain({ brain, model, instructions }) {
+// Text for the page's brain side. Signatures are long sealed blobs, so they are left out.
+const show = (d) =>
+  JSON.stringify(d, (k, v) => (k === "signature" && v ? "(sealed, left out)" : v), 2).slice(
+    0,
+    8000,
+  );
+
+// watch({ title, text?, raw? }) tells the page each thing that goes into or comes out of the brain.
+export function makeBrain({ brain, model, instructions, watch = () => {} }) {
   if (brain === "echo")
-    return { label: "Echo", context: [], reply: async (text) => `I heard: ${text}`, close() {} };
-  return brain === "local" ? local(model, instructions) : claude(model, instructions);
+    return {
+      label: "Echo",
+      context: [],
+      close() {},
+      async reply(text) {
+        watch({ title: "Echo", text: "No model here. It only repeats your words." });
+        return `I heard: ${text}`;
+      },
+    };
+  return brain === "local" ? local(model, instructions, watch) : claude(model, instructions, watch);
 }
 
 // One Claude Code process per call: it keeps the conversation. No tools, no connectors, nothing saved.
-function claude(model, instructions) {
+function claude(model, instructions, watch) {
   const m = BRAINS.claude.models.includes(model) ? model : BRAINS.claude.models[0];
-  const child = spawn(
-    config.claude.command,
-    [
-      "-p",
-      "--safe-mode",
-      "--tools",
-      "",
-      "--strict-mcp-config",
-      "--setting-sources",
-      "",
-      "--no-session-persistence",
-      "--model",
-      m,
-      "--system-prompt",
-      instructions,
-      "--input-format",
-      "stream-json",
-      "--output-format",
-      "stream-json",
-      "--include-partial-messages",
-      "--verbose",
-    ],
-    { cwd: config.workspace, stdio: ["pipe", "pipe", "pipe"] },
-  );
-  let waiting;
+  const args = [
+    "-p",
+    "--safe-mode",
+    "--tools",
+    "",
+    "--strict-mcp-config",
+    "--setting-sources",
+    "",
+    "--no-session-persistence",
+    "--model",
+    m,
+    "--system-prompt",
+    instructions,
+    "--input-format",
+    "stream-json",
+    "--output-format",
+    "stream-json",
+    "--include-partial-messages",
+    "--verbose",
+  ];
+  const child = spawn(config.claude.command, args, {
+    cwd: config.workspace,
+    stdio: ["pipe", "pipe", "pipe"],
+  });
+  let closing = false,
+    thought = "";
+  watch({
+    title: "Started Claude Code on the server",
+    text: `One program for this whole call (process ${child.pid}), in the empty folder ${config.workspace}.`,
+    raw: `claude ${args.map((a) => (/^[\w./-]+$/.test(a) ? a : JSON.stringify(a))).join(" ")}`,
+  });
+  let waiting,
+    known = false;
   let problem = "";
   const history = []; // what Claude Code is keeping, mirrored so the page can show it
   const fail = (why) => {
@@ -59,6 +83,11 @@ function claude(model, instructions) {
     fail(problem);
   });
   child.on("exit", (code) => {
+    watch({
+      title: closing
+        ? "Claude Code closed. This chat is gone."
+        : `Claude Code stopped (exit ${code})`,
+    });
     problem ||= `Claude Code stopped (exit ${code})`;
     fail(problem);
   });
@@ -71,8 +100,41 @@ function claude(model, instructions) {
     } catch {
       return;
     }
-    if (d.type === "stream_event" && d.event?.delta?.type === "text_delta")
-      waiting?.delta(d.event.delta.text);
+    const event = d.type === "stream_event" ? d.event : undefined;
+    const starts = event?.type === "content_block_start" ? event.content_block?.type : undefined;
+    if (event?.delta?.type === "text_delta") waiting?.delta(event.delta.text);
+    if (event?.delta?.type === "thinking_delta") thought += event.delta.thinking ?? "";
+    if (d.subtype === "init" && !known) {
+      known = true;
+      watch({
+        title: "Claude Code is ready",
+        text: `${d.model}, Claude Code ${d.claude_code_version}. Tools: ${d.tools?.length || "none"}. Connectors: ${d.mcp_servers?.length || "none"}.`,
+      });
+    }
+    if (d.subtype === "status" && d.status === "requesting")
+      watch({ title: "Sent to Anthropic, waiting" });
+    if (starts === "thinking") {
+      thought = "";
+      watch({ title: "Thinking before it answers" });
+    }
+    if (starts === "text") {
+      if (thought) watch({ title: "What it thought", text: thought });
+      thought = "";
+      watch({ title: "Writing the reply" });
+    }
+    if (d.type === "result") {
+      const u = d.usage ?? {},
+        hidden = u.output_tokens_details?.thinking_tokens;
+      const read =
+        (u.input_tokens ?? 0) +
+        (u.cache_creation_input_tokens ?? 0) +
+        (u.cache_read_input_tokens ?? 0);
+      watch({
+        title: d.is_error ? "Came back with an error" : "Whole reply is back",
+        text: `${d.result ?? ""}\n\nRead ${read} tokens, wrote ${u.output_tokens ?? 0}${hidden ? `, of which ${hidden} were thinking` : ""}.`,
+        raw: show(d),
+      });
+    }
     if (d.type !== "result" || !waiting) return;
     if (d.is_error) return fail(String(d.result || d.subtype));
     history.push(
@@ -89,12 +151,13 @@ function claude(model, instructions) {
       if (problem) return Promise.reject(new Error(problem));
       return new Promise((resolve, reject) => {
         waiting = { resolve, reject, delta, text };
-        child.stdin.write(
-          `${JSON.stringify({ type: "user", message: { role: "user", content: text } })}\n`,
-        );
+        const message = { type: "user", message: { role: "user", content: text } };
+        watch({ title: "Your words go in", text, raw: show(message) });
+        child.stdin.write(`${JSON.stringify(message)}\n`);
       });
     },
     close() {
+      closing = true;
       child.stdin.end();
       child.kill();
     },
@@ -102,7 +165,7 @@ function claude(model, instructions) {
 }
 
 // A model in Ollama on the server. We send the whole conversation every turn.
-function local(model, instructions) {
+function local(model, instructions, watch) {
   const m = BRAINS.local.models.includes(model) ? model : BRAINS.local.models[0];
   const history = [];
   const stop = new AbortController();
@@ -130,6 +193,11 @@ function local(model, instructions) {
         ...history,
         { role: "user", content: text },
       ];
+      watch({
+        title: `Sent to ${m}`,
+        text: `The whole call so far goes in every turn: ${messages.length} messages.`,
+        raw: show(messages),
+      });
       const response = await chat({ stream: true, messages });
       if (!response.ok) throw new Error(`Ollama answered HTTP ${response.status}`);
       let reply = "";
@@ -141,6 +209,12 @@ function local(model, instructions) {
           reply += piece;
           delta(piece);
         }
+        if (d.done)
+          watch({
+            title: "Whole reply is back",
+            text: `${reply}\n\nRead ${d.prompt_eval_count ?? 0} tokens, wrote ${d.eval_count ?? 0}.`,
+            raw: show(d),
+          });
       }
       history.push({ role: "user", content: text }, { role: "assistant", content: reply });
       return reply;

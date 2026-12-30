@@ -154,6 +154,7 @@ function call(browser) {
         brain: BRAINS[choice.brain] ? choice.brain : "echo",
         model: choice.model,
         instructions,
+        watch: (e) => send({ t: "mind", n: turns, at: Date.now(), ...e }),
       });
       const server = await speech.ready();
       const opened = await openLocalVoice({ server, events, open });
