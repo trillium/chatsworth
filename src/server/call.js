@@ -5,7 +5,7 @@ import { openLocalVoice } from "../speech/voice.ts";
 import { isEcho, meaningful, spokenSentences } from "../speech/words.ts";
 import { BRAINS, makeBrain } from "./brain.js";
 import { commandFor } from "./commands.js";
-import { noteFor, saveNote } from "./notes.js";
+import { noteFor, saveNote, takeBack } from "./notes.js";
 import { loadBetween, watchLoad } from "./load.js";
 
 // The brain puts this between the parts of a reply. The voice reads one part, then waits for "go next".
@@ -388,6 +388,18 @@ export function call(browser, speech) {
       if (running) dropping = brain?.turn;
       return send({ t: "cut" });
     }
+    if (command.id === "scratch") {
+      if (noting) {
+        clearTimeout(noting.timer);
+        noting = undefined;
+        return tell(turn, "Dropped.");
+      }
+      if (!saved) return tell(turn, "There is no note to take back.");
+      takeBack(saved.id);
+      saved = undefined;
+      send({ t: "noted" });
+      return tell(turn, "Note taken back.");
+    }
     if (command.id === "help")
       return tell(
         turn,
@@ -662,7 +674,7 @@ export function call(browser, speech) {
         };
       if (command) {
         if (over) shush();
-        closeNote(true);
+        if (command.id !== "scratch") closeNote(true);
         was(`command: ${command.say[0]}`);
         return obey(command, turn);
       }

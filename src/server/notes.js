@@ -58,3 +58,10 @@ const append = (o) => {
 };
 export const saveNote = (note) =>
   append({ id: randomUUID().slice(0, 8), at: new Date().toISOString(), status: "new", ...note });
+export const takeBack = (id) =>
+  append({
+    id: randomUUID().slice(0, 8),
+    at: new Date().toISOString(),
+    type: "taken back",
+    of: id,
+  });
