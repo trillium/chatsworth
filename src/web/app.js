@@ -56,6 +56,7 @@ function add(node) {
 function turn(n) {
   if (turns.has(n)) return turns.get(n);
   const box = add(el("div", "", "box"));
+  box.append(el("b", `Turn ${n}`));
   const t = {
     box,
     heard: el("p"),
@@ -100,7 +101,37 @@ function hush() {
   light("spk", false);
 }
 
+// The brain side: one box per turn, each step in the order it happened.
+const minds = new Map();
+function mind(m) {
+  if (!minds.has(m.n)) {
+    if (!minds.size) $("mind").replaceChildren();
+    const box = el("div", "", "box");
+    box.append(el("b", m.n ? `Turn ${m.n}` : "Before you speak"));
+    $("mind").prepend(box);
+    minds.set(m.n, { box, from: m.at });
+  }
+  const { box, from } = minds.get(m.n);
+  const step = el("div", "", "step");
+  step.append(el("span", `${((m.at - from) / 1000).toFixed(1)} s `, "small"), el("span", m.title));
+  if (m.text) step.append(el("p", m.text, "words"));
+  if (m.raw) {
+    const more = el("details");
+    more.append(el("summary", "Exactly as sent or received"), el("pre", m.raw));
+    step.append(more);
+  }
+  box.append(step);
+}
+function tab(name) {
+  document.body.dataset.tab = name;
+  for (const b of document.querySelectorAll(".tabs button"))
+    b.setAttribute("aria-pressed", b.dataset.tab === name);
+}
+for (const b of document.querySelectorAll(".tabs button")) b.onclick = () => tab(b.dataset.tab);
+tab("voice");
+
 function receive(m) {
+  if (m.t === "mind") mind(m);
   if (m.t === "ready") {
     live = true;
     status(`Listening. Talk now. Thinking: ${m.brain}.`);
@@ -165,6 +196,8 @@ let current;
 
 async function start() {
   $("go").disabled = true;
+  minds.clear();
+  $("mind").replaceChildren(el("p", "Starting…", "small"));
   status("Asking for the microphone…");
   try {
     if (!navigator.mediaDevices)

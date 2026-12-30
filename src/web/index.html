@@ -3,7 +3,7 @@
 <title>Chatsworth</title>
 <style>
 :root{color-scheme:light dark;--line:#8884;--soft:#8881;--hi:#2a7de1}
-body{font:16px/1.45 system-ui,sans-serif;max-width:760px;margin:0 auto;padding:16px}
+body{font:16px/1.45 system-ui,sans-serif;max-width:1240px;margin:0 auto;padding:16px}
 h1{font-size:22px;margin:0 0 4px}h2{font-size:17px;margin:26px 0 8px}
 button,select,textarea{font:inherit}button{padding:10px 18px;border-radius:8px}
 textarea{width:100%;box-sizing:border-box}
@@ -17,6 +17,12 @@ meter{width:120px}
 pre{white-space:pre-wrap;background:var(--soft);padding:8px;border-radius:8px;font-size:13px}
 .dropped,.error{font-size:14px}.error{color:#c33}
 dt{font-weight:600;margin-top:6px}dd{margin:0}
+.tabs{display:none;gap:8px;margin:20px 0 0;position:sticky;top:0;background:Canvas;padding:8px 0}
+.tabs button{flex:1}.tabs button[aria-pressed=true]{border-color:var(--hi);background:#2a7de133}
+.panes{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:20px}
+.step{border-top:1px solid var(--line);margin-top:8px;padding-top:6px}.words{margin:4px 0;white-space:pre-wrap;overflow-wrap:anywhere}
+pre{overflow-wrap:anywhere}
+@media(max-width:800px){.tabs{display:flex}.panes{display:block}body[data-tab=voice] #side-mind,body[data-tab=mind] #side-voice{display:none}}
 </style>
 <h1>Chatsworth</h1>
 <p class="small">Talk with a model out loud. The hearing and the speaking run on your own computer.</p>
@@ -41,8 +47,18 @@ dt{font-weight:600;margin-top:6px}dd{margin:0}
 <li id="p-spk"><b>5. Your speaker</b>This device.</li>
 </ol>
 
-<h2>What happened, newest first</h2>
+<div class="tabs"><button data-tab="voice">Live voice</button><button data-tab="mind">Inside the brain</button></div>
+<div class="panes">
+<section id="side-voice">
+<h2>Live voice, newest first</h2>
 <div id="log"><p class="small">Nothing yet. Press Start call, allow the microphone, and talk. Headphones help.</p></div>
+</section>
+<section id="side-mind">
+<h2>Inside the brain, newest first</h2>
+<p class="small">What goes into and comes out of the brain. With Claude, that is one chat for the whole call. Claude usually keeps the words of its thinking hidden, so you may see only how much it thought.</p>
+<div id="mind"><p class="small">Nothing yet.</p></div>
+</section>
+</div>
 
 <h2>Where your words go</h2>
 <ul>
