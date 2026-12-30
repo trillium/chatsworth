@@ -13,6 +13,7 @@ import { $, el } from "./dom.ts";
 import { callStarted, filesTab, turnLost } from "./files.ts";
 import { clearFlow, loadNow, loads, packet, parts, state, total } from "./flow.ts";
 import { icon } from "./icons.ts";
+import { showMisses } from "./misses.ts";
 
 type Line = {
   box: HTMLElement;
@@ -250,6 +251,7 @@ function tab(name = "flow") {
   document.body.dataset.tab = name;
   for (const b of tabs) b.setAttribute("aria-pressed", String(b.dataset.tab === name));
   filesTab(name === "files");
+  if (name === "sounds") void showMisses();
 }
 const PICTURES: Record<string, string> = {
   flow: "flow",
@@ -322,6 +324,7 @@ void showNotes();
 
 function receive(m: ToPage) {
   if (m.t === "noted") void showNotes();
+  if (m.t === "miss") void showMisses();
   if (m.t === "packet") {
     packet(m);
     if (m.stage === "failed") turnLost();

@@ -21,6 +21,7 @@ const PAGES: Record<string, [file: string, type: string]> = {
   "/flow.ts": ["flow.ts", JS],
   "/clicks.ts": ["clicks.ts", JS],
   "/sounds.ts": ["sounds.ts", JS],
+  "/misses.ts": ["misses.ts", JS],
   "/icons.ts": ["icons.ts", JS],
   "/mic.ts": ["mic.ts", JS],
   "/files.ts": ["files.ts", JS],

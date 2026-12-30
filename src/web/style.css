@@ -636,3 +636,9 @@ ol.path li.on {
 #s-trail li.near {
   color: var(--warn);
 }
+
+#s-misses button {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
