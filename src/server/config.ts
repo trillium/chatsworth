@@ -20,7 +20,7 @@ type Given = {
   keepMisses?: boolean;
   tools?: Program[];
   alsoSay?: Record<string, string[]>;
-  talon?: { command?: string[]; folders?: string[] };
+  talon?: { command?: string[]; folders?: string[]; spelled?: Record<string, string> };
   clicks?: { command?: string[]; sounds?: Partial<Sounds> };
 };
 const given: Given = existsSync(FILE) ? JSON.parse(readFileSync(FILE, "utf8")) : {};
@@ -42,6 +42,7 @@ export const config = {
   talon: {
     command: given.talon?.command ?? [], // with none, Talon is left alone
     folders: given.talon?.folders ?? [],
+    spelled: given.talon?.spelled ?? {}, // how speech to text writes a word, and how your rule does
     saved: resolve(DATA, "talon.json"),
   },
   clicks: {

@@ -1,5 +1,6 @@
 // How Talon writes a command's words, and whether what was heard is one of those ways of saying it.
 import { plain } from "./commands.ts";
+import { config } from "./config.ts";
 
 const ONES =
   "zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen".split(
@@ -16,7 +17,7 @@ export function digits(text: string) {
     const one = ONES.indexOf(word);
     if (tens && one > 0 && one < 10) out[out.length - 1] = String(tens + one);
     else if (ten >= 0) out.push(String((ten + 2) * 10));
-    else out.push(one >= 0 ? String(one) : word);
+    else out.push(one >= 0 ? String(one) : (config.talon.spelled[word] ?? word));
     tens = ten >= 0 ? (ten + 2) * 10 : undefined;
   }
   return out.join(" ");

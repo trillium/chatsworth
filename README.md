@@ -93,6 +93,7 @@ again at each call, and as you talk. Nothing goes to a model.
 - Only rules of words, `[maybe]`, `(this | that)` and `<number_small>` are taken, with a script that is one call:
   `user.action()`, with no argument, a whole number or that number.
 - The page's own commands come first.
+- If a word is always heard in another spelling than your rule has, pair the two under `spelled`.
 - Talon must be running. It does not say whether an action worked, so the page says only "Talon ran it."
 
 ## What it did not understand

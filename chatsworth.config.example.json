@@ -29,7 +29,8 @@
   },
   "talon": {
     "command": ["ssh", "second-computer", "~/.talon/bin/repl"],
-    "folders": ["home"]
+    "folders": ["home"],
+    "spelled": { "grey": "gray" }
   },
   "tools": [
     {
