@@ -22,6 +22,19 @@ A browser gives a page its microphone only over https, or on the computer itself
 `chatsworth.config.example.json` to `chatsworth.config.json` and set the certificate, its key and the addresses to listen
 on. Anyone who can open the page can talk to your models, so keep it on a network you trust.
 
+The page can be installed from the browser's menu. When the server can't be reached, the installed page opens and says so.
+
+## Coming back
+
+The browser keeps the page as you left it: your choices, the open tab, a draft and what was said. A call that was cut off,
+by a locked phone or a reload, goes on by itself when you come back within the hour, and with the same chat for a quarter
+of an hour. Setup has a switch for that, and a button that forgets it all.
+
+Whether the microphone needs a new yes each time is up to the browser. Some also want one tap before they play sound.
+
+Setup can also make the page react: pick what happens, like a sound you make, and it flashes or glows in a color of yours.
+`src/web/effects.ts` lists what can set it off and what it can do, one line each.
+
 ## Brains
 
 | Brain         | What it needs                                                                                              |
@@ -110,7 +123,7 @@ what you did next. The Sounds tab lists them. It is off until you turn it on.
 ## Tests
 
 `pnpm test` runs the unit tests. `pnpm test:calls` holds whole calls over a socket, and `pnpm test:page` drives the page in a headless browser. The last two make
-their own speech with the page's voice. The calls named `parts` and `strict` use Claude, and `tiny` uses the tiny model.
+their own speech with the page's voice. The calls named `parts`, `back` and `strict` use Claude, and `tiny` uses the tiny model.
 
 ## Working on it
 
