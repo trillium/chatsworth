@@ -14,6 +14,7 @@ export const BRAINS: Brains = {
   claude: { name: "Claude", models: config.claude.models },
   local: { name: "Local model", models: config.ollama.models },
   tiny: { name: "Tiny model", models: config.tiny.models, marks: false }, // too small to use the marks between parts
+  mate: { name: "First mate", models: [] }, // asked through the app that holds the call, in call.ts
   echo: { name: "Echo (no model)", models: [] },
 };
 
@@ -51,6 +52,14 @@ export function makeBrain(wanted: {
   state?: State;
 }): Brain {
   const { brain, model, instructions, watch = () => {}, state = () => {} } = wanted;
+  if (brain === "mate")
+    return {
+      label: "Your first mate",
+      context: [],
+      keepsChat: true,
+      close() {},
+      reply: () => Promise.reject(new Error("The first mate is asked by the call.")),
+    };
   if (brain === "echo")
     return {
       label: "Echo",

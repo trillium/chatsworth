@@ -37,7 +37,8 @@ export type Packet = {
 /** What a brain is doing until its words come. */
 export type Phase = "line" | "loading" | "asked" | "reading" | "thinking" | "writing";
 
-export type BrainId = "claude" | "local" | "tiny" | "echo";
+/** "mate" is the first mate behind an app that holds the call, and is there only on such a call. */
+export type BrainId = "claude" | "local" | "tiny" | "mate" | "echo";
 /** What answers: a brain, or in Deterministic nothing but the listed commands. */
 export type Answerer = BrainId | "strict";
 export type Brains = Record<BrainId, { name: string; models: string[]; marks?: boolean }>;
@@ -70,13 +71,23 @@ export type LoadNow = {
 
 export type Voices = { talk: string; rule: string };
 
+/** How a call that another app holds begins. */
+export type OutsideSettings = {
+  brain: "mate" | "strict";
+  listen: "open" | "clicks";
+  boost: number;
+  voices: Voices;
+};
+
 export type ToPage =
   | Packet
   | { t: "note"; kind: string; text: string }
-  | { t: "ready"; brain: string; ms: number }
+  /** `listen` comes only on a call that another app holds, since the page did not choose it. */
+  | { t: "ready"; brain: string; ms: number; listen?: "open" | "clicks" }
   /** Whether this carries on the chat that the page left. It comes before the brain. */
   | { t: "chat"; kept: boolean }
-  | { t: "brain"; label: string; brain: Answerer; model?: string }
+  /** `other` is the brain behind "strict", which the switch goes back to. */
+  | { t: "brain"; label: string; brain: Answerer; other?: BrainId; model?: string }
   | { t: "load"; now: LoadNow }
   | { t: "loads"; u: number; found: Partial<Record<Stage, Load>> }
   | { t: "parts"; u: number; parts: string[]; at: number; more: boolean }
@@ -110,6 +121,14 @@ export type ToPage =
   | { t: "noise"; name: string; near: boolean; power?: number; prob?: number; did?: ClickAct }
   | { t: "cut" | "noted" | "miss" | "ended" };
 
+/** What a page hears that is in no call of its own. In a call that another app holds, all of `ToPage` as well. */
+export type ToWatcher =
+  | { t: "joined"; on: boolean }
+  | { t: "settings"; settings: OutsideSettings }
+  | { t: "level"; level: number }
+  /** `ago` is how many milliseconds ago it happened, when that was before the page joined. */
+  | (ToPage & { ago?: number });
+
 export type ToServer =
   | {
       t: "start";
@@ -130,8 +149,35 @@ export type ToServer =
   | { t: "go"; i: number }
   /** Only commands, or `brain` as well, from now on in this call. */
   | { t: "strict"; on: boolean; brain: string }
+  /** Another brain, from now on in this call. */
+  | { t: "use"; brain: string; model?: string }
   | { t: "press"; do: ClickAct | "clear" }
   | { t: "draft"; text: string };
+
+/** An app that holds a call, to the server. Its microphone's sound comes beside these, as 16 kHz 16-bit mono. */
+export type FromApp =
+  | { type: "start"; version?: number }
+  /** What came of a `work`. It is read out unless `speak` is false. */
+  | {
+      type: "result";
+      id: string;
+      text: string;
+      speak?: boolean;
+      outcome?: "answered" | "failed" | "slow";
+    }
+  /** The answer to a request that was "slow" before. */
+  | { type: "earlier"; request: string; text: string; speak?: boolean };
+/** And back. The voice comes beside these, as 24 kHz 16-bit mono. */
+export type ToApp =
+  /** `filter` is false when the microphone should come as it is. */
+  | { type: "ready"; filter: boolean }
+  | { type: "heard" | "said"; text: string }
+  /** Stop what is playing. */
+  | { type: "cut" }
+  /** A request for the first mate. */
+  | { type: "work"; id: string; request: string }
+  /** You hung up. */
+  | { type: "end" };
 
 /** One that `needs` a list counts only while one is being read. */
 export type Command = { id: string; say: string[]; does: string; needs?: "list" };

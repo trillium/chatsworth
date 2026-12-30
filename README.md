@@ -49,6 +49,7 @@ app can do, one file an ability, is in [.capabilities](.capabilities/README.md).
 | Local model   | [Ollama](https://ollama.com) and a model from your settings                                                |
 | Tiny model    | The same, here or on a second computer that `tiny.ssh` names                                               |
 | Deterministic | Nothing. Only the listed commands act.                                                                     |
+| First mate    | An app that holds the call: see below                                                                      |
 | Echo          | Nothing. It repeats your words.                                                                            |
 
 ## By voice
@@ -120,6 +121,11 @@ again at each call, and as you talk. Nothing goes to a model.
 With `"keepMisses": true` the page saves words that matched no command, words that were close to one, and sounds that were
 almost clear enough. Each is one JSON line in `data/misses/misses.jsonl`, with a clip of its sound, the closest command and
 what you did next. The Sounds tab lists them. It is off until you turn it on.
+
+## From another app
+
+An app that can hold a voice call can hand it to this page's rules, and use its own microphone and speaker. The page joins
+the call wherever it is open. See [docs/outside-calls.md](docs/outside-calls.md).
 
 ## The code map
 

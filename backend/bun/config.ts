@@ -19,6 +19,7 @@ type Given = {
   ollama?: { url?: string; models?: string[] };
   tiny?: { url?: string; ssh?: string; models?: string[] };
   keepMisses?: boolean;
+  warm?: boolean;
   tools?: Program[];
   alsoSay?: Record<string, string[]>;
   talon?: { command?: string[]; folders?: string[]; spelled?: Record<string, string> };
@@ -41,6 +42,7 @@ export const config = {
   key: given.key && resolve(ROOT, given.key),
   frontend: FRONTEND,
   speech: resolve(DATA, "speech"),
+  warm: given.warm ?? false, // whether the speech program starts with the page, not with the first call
   workspace: resolve(DATA, "brain"),
   claude: { command: "claude", models: ["sonnet", "opus", "haiku"], ...given.claude },
   ollama: { url: "http://127.0.0.1:11434", models: ["qwen3-coder:30b"], ...given.ollama },
@@ -67,5 +69,6 @@ export const config = {
     on: given.keepMisses ?? false,
     folder: resolve(process.env.CHATSWORTH_MISSES ?? resolve(DATA, "misses")),
   },
+  outside: resolve(process.env.CHATSWORTH_OUTSIDE ?? resolve(DATA, "outside.json")), // how an app's calls begin
   notes: resolve(process.env.CHATSWORTH_NOTES ?? resolve(DATA, "notes.jsonl")),
 };

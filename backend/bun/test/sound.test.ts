@@ -1,0 +1,51 @@
+import { expect, test } from "bun:test";
+import { makeSound, toneSound } from "../sound.ts";
+
+const loudest = (pcm: Buffer) => {
+  let most = 0;
+  for (let i = 0; i + 1 < pcm.length; i += 2) most = Math.max(most, Math.abs(pcm.readInt16LE(i)));
+  return most;
+};
+const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+const SECOND = 48_000;
+
+test("a tone is audible, and never as loud as it can be", () => {
+  const sound = toneSound("submit");
+  expect(sound.length / SECOND).toBeCloseTo(0.42);
+  expect(loudest(sound)).toBeGreaterThan(5000);
+  expect(loudest(sound)).toBeLessThan(9000);
+});
+
+test("sound goes out as it is due, and a cut drops the rest", async () => {
+  const out: Buffer[] = [];
+  const sound = makeSound((pcm) => out.push(pcm));
+  sound.add(Buffer.alloc(3 * SECOND, 1));
+  const sent = () => Buffer.concat(out).length / SECOND;
+  expect(sent()).toBeCloseTo(0.3);
+  await wait(250);
+  expect(sent()).toBeGreaterThan(0.4);
+  expect(sent()).toBeLessThan(0.8);
+  sound.cut();
+  const before = sent();
+  await wait(150);
+  expect(sent()).toBe(before);
+  sound.close();
+});
+
+test("a tone sounds over the voice, not after it", () => {
+  const out: Buffer[] = [];
+  const sound = makeSound((pcm) => out.push(pcm));
+  sound.tone("stop");
+  sound.add(Buffer.alloc(SECOND));
+  expect(loudest(Buffer.concat(out).subarray(0, 0.2 * SECOND))).toBeGreaterThan(5000);
+  sound.close();
+});
+
+test("all of a short sound arrives", async () => {
+  const out: Buffer[] = [];
+  const sound = makeSound((pcm) => out.push(pcm));
+  sound.add(Buffer.alloc(26_400, 1));
+  await wait(400);
+  expect(Buffer.concat(out).length).toBe(26_400);
+  sound.close();
+});

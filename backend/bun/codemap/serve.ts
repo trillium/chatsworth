@@ -42,7 +42,7 @@ export function page(name: string, source: string) {
       '<script src="/codemap/browser.ts"></script>\n$&',
     );
   if (!/\.[jt]s$/.test(name) || /^(files|mic|sw)\./.test(name)) return undefined;
-  const file = `${pageName}/${name}`;
+  const file = join(pageName, name);
   const before = kept.get(name);
   if (before?.source === source) return before.code;
   for (const f of fns) if (f.file === file) f.old = true;

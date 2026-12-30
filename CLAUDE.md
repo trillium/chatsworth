@@ -15,6 +15,7 @@ Built on [canon](https://github.com/trillium/canon), without the parts for Next.
 
 - `frontend/<name>` is a page and `backend/<name>` a server for it; today `frontend/web` and `backend/bun`
 - `contract` holds what the two say to each other, and is all they share: see `contract/README.md`
+- `backend/bun/outside.ts` takes calls that another app holds: see `docs/outside-calls.md`
 - `backend/bun/speech` hears and speaks; `backend/bun/codemap` is the Files tab's view of all of this: see `docs/code-map.md`
 - `.capabilities` has one file for each ability, written before the code that adds it: see `.capabilities/README.md`
 - `e2e` holds whole calls and the page, `test` the rules for the whole repository

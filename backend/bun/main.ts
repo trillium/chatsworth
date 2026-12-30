@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import http, { type IncomingMessage, type ServerResponse } from "node:http";
 import https from "node:https";
 import { extname, join } from "node:path";
-import { WebSocketServer } from "ws";
+import { type WebSocket, WebSocketServer } from "ws";
 import type { ClickSetup } from "../../contract/messages.ts";
 import { BRAINS } from "./brain.ts";
 import { browserCode } from "./browser-code.ts";
@@ -12,6 +12,7 @@ import { COMMANDS } from "./commands.ts";
 import { config } from "./config.ts";
 import { readClip, readMisses } from "./misses.ts";
 import { KINDS, readNotes } from "./notes.ts";
+import { answer, watch } from "./outside.ts";
 import { localSpeechServer } from "./speech/server.ts";
 import { style } from "./styles.ts";
 import { talon } from "./talon.ts";
@@ -29,7 +30,10 @@ const TYPES: Record<string, string> = {
 };
 // The chosen frontend lists its own files in served.json. "/" is its index.html.
 const served: string[] = JSON.parse(readFileSync(join(config.frontend, "served.json"), "utf8"));
-const PAGES = new Map([["/", "index.html"], ...served.map((file) => [`/${file}`, file] as const)]);
+const PAGES = new Map([
+  ["/", "index.html"],
+  ...served.map((file) => [new URL(file, "http://page/").pathname, file] as const),
+]);
 globalThis.codemap?.use(config.frontend);
 
 const CLICKS: ClickSetup = {
@@ -79,7 +83,14 @@ function handle(request: IncomingMessage, response: ServerResponse) {
 }
 
 const sockets = new WebSocketServer({ noServer: true, maxPayload: 65536 });
-sockets.on("connection", (browser) => call(browser, speech));
+const apps = new WebSocketServer({ noServer: true, maxPayload: 4_194_304 }); // an app can tell a lot as it starts
+/** The page's own call, a page that joins an app's call, and the app. */
+const DOORS: Record<string, [WebSocketServer, (socket: WebSocket) => void] | undefined> = {
+  "/call": [sockets, (browser) => void call(browser, speech)],
+  "/watch": [sockets, watch],
+  "/outside": [apps, (app) => answer(app, speech)],
+};
+if (config.warm) speech.ready().catch(() => {}); // or the first call waits for it, which an app may not do
 // A browser gives a page its microphone over https, or over http on this computer alone.
 const tls =
   config.cert && config.key
@@ -89,9 +100,10 @@ for (const address of config.addresses) {
   const server = tls ? https.createServer(tls, handle) : http.createServer(handle);
   server.on("upgrade", (request, socket, head) => {
     const origin = request.headers.origin;
-    if (request.url !== "/call" || (origin && new URL(origin).host !== request.headers.host))
-      return socket.destroy();
-    sockets.handleUpgrade(request, socket, head, (ws) => sockets.emit("connection", ws));
+    const [door, use] = DOORS[request.url ?? ""] ?? [];
+    const stranger = origin && new URL(origin).host !== request.headers.host;
+    if (!door || !use || stranger || (origin && door === apps)) return socket.destroy(); // no web page is an app
+    door.handleUpgrade(request, socket, head, use);
   });
   server.listen(config.port, address, () => console.log(`listening on ${address}:${config.port}`));
 }

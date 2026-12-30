@@ -5,6 +5,7 @@ import type {
   BrainId,
   Command,
   Fact,
+  FromApp,
   Load,
   Note,
   NoteKind,
@@ -26,6 +27,7 @@ import { loadBetween, watchLoad } from "./load.ts";
 import { watchMisses } from "./misses.ts";
 import { type NoteStart, noteFor, saveNote, takeBack } from "./notes.ts";
 import { makeParking } from "./parking.ts";
+import { BREAK, inParts } from "./parts.ts";
 import type { LocalSpeechServer } from "./speech/server.ts";
 import type { OpenSocket, VoiceEvents, VoiceSession } from "./speech/session.ts";
 import { openLocalVoice } from "./speech/voice.ts";
@@ -33,8 +35,6 @@ import { isEcho, meaningful, spokenSentences } from "./speech/words.ts";
 import { type TalonCommand, TalonError, talon } from "./talon.ts";
 import { details, type Found, type Item, use } from "./tools.ts";
 
-// The brain puts this between the parts of a reply. The voice reads one part, then waits for "go next".
-export const BREAK = "%#%#";
 const FORMAT = `Split your reply into short parts with ${BREAK} between them, like this: first part ${BREAK} second part ${BREAK} third part. Each part is one or two spoken sentences that make sense alone, so never break in the middle of a sentence. The person hears the first part, then asks for each next one, so put the answer first and what matters less later. Use one part when that is enough, and never more than six. Never mention the parts or the marks.`;
 const ECHO_MS = 1500;
 const NOTE_MS = 2500; // a pause this long ends a spoken note
@@ -44,6 +44,11 @@ const messageOf = (error: unknown) => (error instanceof Error ? error.message : 
 const yours = config.tools.length
   ? ` Of your own, there is ${config.tools.map((tool) => tool.say[0]).join(", ")}.`
   : "";
+const UNDONE = {
+  answered: undefined,
+  failed: "That did not finish. Something went wrong on my side.",
+  slow: "I'm still working on it, and will put the answer in our conversation.",
+};
 const isBrain = (name: string): name is BrainId => Object.hasOwn(BRAINS, name);
 
 type Choice = { brain: BrainId; model?: string };
@@ -62,6 +67,8 @@ type Turn = {
   brainMs?: number;
   total?: number;
   tokens?: Tokens;
+  /** You said "stop" before its answer came. */
+  dropped?: boolean;
 };
 
 type Doing = { at: number; words: number; phase?: Phase; detail?: string };
@@ -138,7 +145,15 @@ type SpeechReport = {
   audioMs?: number;
 };
 
-export function call(browser: WebSocket, speech: LocalSpeechServer) {
+/** Another app that holds the call (outside.ts). */
+type App = {
+  /** Asks its first mate. */
+  ask(request: string): Promise<Omit<Extract<FromApp, { type: "result" }>, "type" | "id">>;
+  /** Tells it what is being read out. */
+  said(text: string): void;
+};
+
+export function call(browser: WebSocket, speech: LocalSpeechServer, app?: App) {
   let session: VoiceSession | undefined;
   let brain: Thinker | undefined;
   let choice: Choice = { brain: "echo" };
@@ -185,6 +200,12 @@ export function call(browser: WebSocket, speech: LocalSpeechServer) {
   /** What the voice said lately, to know its echo. */
   const lately: string[] = [];
   const queue: { request: string; turn: Turn }[] = [];
+  /** What the first mate still has, and its answers that were not read out yet. */
+  const asks = new Set<Turn>();
+  let answers: { turn: Turn; parts: string[] }[] = [];
+  let answerTimer: NodeJS.Timeout | undefined;
+  /** The first mate is there only on a call that its app holds. */
+  const canUse = (name: string): name is BrainId => isBrain(name) && (name !== "mate" || !!app);
   const send = (m: ToPage) => browser.readyState === 1 && browser.send(JSON.stringify(m));
   const note = (text: string, kind = "note") => send({ t: "note", kind, text });
 
@@ -353,6 +374,7 @@ export function call(browser: WebSocket, speech: LocalSpeechServer) {
     mouth = undefined;
     last.until = replayUntil = Math.max(now, last.until) + ms;
     for (const chunk of part.chunks) browser.send(chunk);
+    app?.said(part.said.join(" "));
     packet(turn, "played", {
       title: "Played from memory",
       ms,
@@ -408,6 +430,7 @@ export function call(browser: WebSocket, speech: LocalSpeechServer) {
   function setBrain(next: Choice) {
     brain?.close();
     queue.length = 0;
+    answers = [];
     choice = next;
     marks = BRAINS[choice.brain].marks !== false;
     instructions = marks ? `${asked}\n\n${FORMAT}` : asked;
@@ -458,7 +481,7 @@ export function call(browser: WebSocket, speech: LocalSpeechServer) {
 
   const thinking = () => brain;
   function mode() {
-    if (strict) send({ t: "brain", label: "Deterministic", brain: "strict" });
+    if (strict) send({ t: "brain", label: "Deterministic", brain: "strict", other: choice.brain });
     else if (brain) send({ t: "brain", label: brain.label, ...choice });
   }
 
@@ -467,9 +490,18 @@ export function call(browser: WebSocket, speech: LocalSpeechServer) {
     if (on === strict) return;
     strict = on;
     if (!on) closeNote(true);
-    if (!on && choice.brain === "echo" && isBrain(name) && name !== "echo")
+    if (!on && choice.brain === "echo" && canUse(name) && name !== "echo")
       setBrain({ brain: name, model: BRAINS[name].models[0] });
     else mode();
+  }
+
+  // Another brain, picked on the page during a call.
+  function pick(name: string, model?: string) {
+    if (name === "strict") return setStrict(true, name);
+    if (!canUse(name)) return;
+    strict = false;
+    closeNote(true);
+    setBrain({ brain: name, model });
   }
 
   // A note stays open for a moment, so a pause for breath doesn't end it.
@@ -639,6 +671,8 @@ export function call(browser: WebSocket, speech: LocalSpeechServer) {
     if (command.id === "quiet") {
       queue.length = 0;
       if (running) dropping = brain?.turn;
+      answers = [];
+      for (const ask of asks) ask.dropped = true;
       return send({ t: "cut" });
     }
     if (command.id === "scratch") {
@@ -656,12 +690,21 @@ export function call(browser: WebSocket, speech: LocalSpeechServer) {
     if (command.id === "help")
       return tell(
         turn,
-        `Start with suggestion, expectation, or unhappy to leave a note. You can also say go next, go previous, play all, repeat last, stop, how fast was that, switch to Claude, or end call.${yours}${talon.commands().length ? " Your Talon commands work too." : ""}`,
+        `Start with suggestion, expectation, or unhappy to leave a note. You can also say go next, go previous, play all, repeat last, stop, how fast was that, switch to ${app ? "first mate" : "Claude"}, or end call.${yours}${talon.commands().length ? " Your Talon commands work too." : ""}`,
       );
     if (command.id === "strict") {
       strict = true;
       mode();
       return tell(turn, "Commands only.");
+    }
+    if (command.id === "fresh" && choice.brain === "mate")
+      return tell(turn, "Your first mate keeps its own conversation.");
+    if (command.id === "mate") {
+      if (!app) return tell(turn, "Your first mate is not on this call.");
+      strict = false;
+      if (choice.brain === "mate") mode();
+      else setBrain({ brain: "mate" });
+      return tell(turn, "Your first mate is listening now.");
     }
     if (command.id === "fresh") {
       setBrain(choice);
@@ -876,6 +919,106 @@ export function call(browser: WebSocket, speech: LocalSpeechServer) {
     running = false;
   }
 
+  // The first mate can hold several requests at once, so nothing here waits for it.
+  async function askMate(said: string, turn: Turn) {
+    const mine = brain;
+    if (!app || !mine) return;
+    const n = ++turns;
+    const started = Date.now();
+    const facts: Fact[] = [["Done by", mine.label]];
+    asks.add(turn);
+    send({
+      t: "sent",
+      n,
+      keepsChat: true,
+      to: mine.label,
+      instructions: "Its own, in the app that holds this call.",
+      earlier: [],
+      earlierTurns: 0,
+      latest: said,
+    });
+    packet(turn, "sent", {
+      title: "Sent to your first mate",
+      ms: started - (turn.end ?? started),
+      text: said,
+      facts: [
+        ["Sent now", "Only these words"],
+        ["Goes through", "The app that holds this call"],
+      ],
+    });
+    packet(turn, "brain", { title: "Working", live: true, facts });
+    const { outcome = "answered", text, speak } = await app.ask(said);
+    asks.delete(turn);
+    if (mine !== brain) return;
+    const took = Date.now() - started;
+    turn.readyMs = turn.firstMs = turn.brainMs = took;
+    packet(turn, "brain", {
+      title: "Working",
+      ms: took,
+      from: started,
+      to: Date.now(),
+      facts: [...facts, ["Answer after", s1(took)]],
+    });
+    if (outcome === "failed")
+      packet(turn, "failed", {
+        title: "Your first mate could not finish",
+        text: "The app says that the request failed.",
+      });
+    answered(turn, UNDONE[outcome] ?? text, speak !== false && !turn.dropped, n);
+  }
+  function answered(turn: Turn, reply: string, aloud: boolean, n?: number) {
+    const parts = inParts(reply);
+    packet(turn, "reply", {
+      title: "The reply",
+      text: parts.join("\n\n"),
+      raw: reply,
+      facts: aloud ? [["Parts", String(parts.length)]] : [["Read out", "No, you had moved on"]],
+    });
+    if (n) send({ t: "reply", n, reply: parts.join(" "), whole: turn.brainMs, newer: !aloud });
+    loads(turn);
+    if (!aloud || !parts.length) return;
+    answers.push({ turn, parts });
+    readAnswer();
+  }
+  // The answer to a request that the app had said would take longer.
+  function late({ request, text, speak }: Omit<Extract<FromApp, { type: "earlier" }>, "type">) {
+    if (choice.brain !== "mate" || !session) return;
+    const turn = newUtterance();
+    packet(turn, "words", {
+      title: "Asked earlier",
+      text: request,
+      facts: [["Answered", "Just now"]],
+    });
+    answered(turn, text, speak !== false);
+  }
+  // Whether you or the voice are talking, or about to.
+  function talking() {
+    const now = Date.now();
+    const making = mouth && (mouth.begun ? mouth.sentences < mouth.begun : now - mouth.at < 5000);
+    const you = utter && now - utter.start < 30000;
+    const playing = now < Math.max(soundUntil, replayUntil) + 300;
+    return Boolean(making || you || playing || noting || clicks?.state() === "dictating");
+  }
+  // Reads the next answer out once it is quiet.
+  function readAnswer() {
+    clearTimeout(answerTimer);
+    if (!session) return;
+    const next = talking() ? undefined : answers.shift();
+    if (next) {
+      last = {
+        turn: next.turn,
+        parts: next.parts.map((text) => ({ text, chunks: [], said: [] })),
+        at: 0,
+        order: [],
+        until: 0,
+        coming: false,
+        brainMs: next.turn.brainMs ?? 0,
+      };
+      playPart(next.turn, 0);
+    }
+    if (answers.length) answerTimer = setTimeout(readAnswer, 200);
+  }
+
   const events: VoiceEvents = {
     heard(text) {
       const now = Date.now();
@@ -897,6 +1040,7 @@ export function call(browser: WebSocket, speech: LocalSpeechServer) {
       send({ t: "heard", text });
     },
     said(text) {
+      app?.said(text.trim());
       lately.push(text.trim());
       lately.splice(0, lately.length - 12);
       if (mouth) mouth.begun++;
@@ -983,6 +1127,7 @@ export function call(browser: WebSocket, speech: LocalSpeechServer) {
     was("sent to the brain");
     if (almostCommand(said))
       misses?.add({ kind: "close to a command", heard: said, closest: closest(said) }, turn.start);
+    if (choice.brain === "mate") return void askMate(said, turn);
     queue.push({ request: said, turn });
     void think();
   }
@@ -1037,6 +1182,8 @@ export function call(browser: WebSocket, speech: LocalSpeechServer) {
   }
   function end() {
     closeNote(true);
+    clearTimeout(answerTimer);
+    answers = [];
     clicks?.close();
     clicks = undefined;
     misses?.close();
@@ -1070,8 +1217,9 @@ export function call(browser: WebSocket, speech: LocalSpeechServer) {
       const left = parking.take(chat);
       const kept = Boolean(left && carryOn(left, m));
       send({ t: "chat", kept });
+      const fallback = app ? "mate" : "echo";
       if (kept) mode();
-      else setBrain({ brain: isBrain(m.brain) ? m.brain : "echo", model: m.model });
+      else setBrain({ brain: canUse(m.brain) ? m.brain : fallback, model: m.model });
       const opened = await openLocalVoice({ server: await speech.ready(), events, open });
       const thinker = thinking();
       if (!thinker || browser.readyState !== 1) return opened.close(); // the call ended meanwhile
@@ -1120,11 +1268,13 @@ export function call(browser: WebSocket, speech: LocalSpeechServer) {
     if (m.t === "stop") end();
     if (m.t === "go") tapped(m.i);
     if (m.t === "strict" && brain) setStrict(Boolean(m.on), m.brain);
+    if (m.t === "use" && brain) pick(m.brain, m.model);
     if (m.t === "press") {
       misses?.followed({ button: m.do }, true);
       clicks?.press(m.do);
     }
     if (m.t === "draft") clicks?.edit(String(m.text).slice(0, 8000));
   });
-  browser.on("close", gone);
+  browser.on("close", app ? end : gone); // an app that hangs up ends its call
+  return { late };
 }

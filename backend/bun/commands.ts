@@ -49,6 +49,16 @@ const OURS: Command[] = [
     does: "Lets Claude answer. From Deterministic, it picks up the chat you left, if there is one.",
   },
   {
+    id: "mate",
+    say: [
+      "switch to first mate",
+      "switch to the first mate",
+      "use first mate",
+      "use the first mate",
+    ],
+    does: "Lets your first mate answer, on a call that its app holds.",
+  },
+  {
     id: "strict",
     say: [
       "switch to deterministic",

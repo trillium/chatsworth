@@ -31,6 +31,11 @@ A WebSocket at `/call`, from the same host.
 - **Binary frames to the server** are the microphone: 16 kHz, 16-bit, mono PCM, a tenth of a second each.
 - **Binary frames to the page** are the voice: 24 kHz, 16-bit, mono PCM.
 
+## Other doors
+
+An app that holds a call itself opens `/outside`, and a page that joins that call opens `/watch`: see
+`docs/outside-calls.md`. The short tones both sides play are in [tones.ts](tones.ts).
+
 ## A new backend
 
 Put it in `backend/<name>/` with a README that says how to start it, in any language. It reads `CHATSWORTH_PORT`,

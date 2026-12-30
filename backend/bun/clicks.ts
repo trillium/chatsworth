@@ -66,13 +66,13 @@ export function makeClicks(options: Options) {
   function run(name: ClickAct) {
     kept = kept.map((pcm) => Buffer.alloc(pcm.length)); // the click itself is never written down
     if (name === "next" || name === "previous") return act[name]();
+    if (name === "start") {
+      submitNext = false;
+      act.start(); // first, since it silences what is playing
+    }
     send({ t: "tone", kind: name });
     if (name === "submit") return submit();
     if (name === "stop") awaitWords();
-    if (name === "start") {
-      submitNext = false;
-      act.start();
-    }
     show();
   }
 
@@ -103,6 +103,7 @@ export function makeClicks(options: Options) {
   show();
 
   return {
+    state: rules.state,
     audio(pcm: Buffer) {
       detector?.hear(pcm, boost);
       kept.push(rules.state() === "dictating" ? pcm : Buffer.alloc(pcm.length));
