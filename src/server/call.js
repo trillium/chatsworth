@@ -5,12 +5,14 @@ import { openLocalVoice } from "../speech/voice.ts";
 import { isEcho, meaningful, spokenSentences } from "../speech/words.ts";
 import { BRAINS, makeBrain } from "./brain.js";
 import { commandFor } from "./commands.js";
+import { noteFor, saveNote } from "./notes.js";
 import { loadBetween, watchLoad } from "./load.js";
 
 // The brain puts this between the parts of a reply. The voice reads one part, then waits for "go next".
 export const BREAK = "%#%#";
 const FORMAT = `Split your reply into short parts with ${BREAK} between them, like this: first part ${BREAK} second part ${BREAK} third part. Each part is one or two spoken sentences that make sense alone, so never break in the middle of a sentence. The person hears the first part, then asks for each next one, so put the answer first and what matters less later. Use one part when that is enough, and never more than six. Never mention the parts or the marks.`;
 const ECHO_MS = 1500;
+const NOTE_MS = 2500; // a pause this long ends a spoken note
 const s1 = (ms) => `${(ms / 1000).toFixed(1)} s`;
 const spokenSeconds = (ms) => `${(ms / 1000).toFixed(1)} seconds`;
 
@@ -35,6 +37,9 @@ export function call(browser, speech) {
     held = false,
     soundUntil = 0; // strict: only listed commands act; held: words came while the voice was talking
   let voices = { talk: "F1", rule: "M1" };
+  let noting,
+    saved,
+    recent = []; // noting: a note still being said; saved: the last one; recent: what was just said, and what came of it
   const lately = []; // what the voice said lately, to know its echo
   const queue = [];
   const send = (m) => browser.readyState === 1 && browser.send(JSON.stringify(m));
@@ -289,6 +294,55 @@ export function call(browser, speech) {
         : { t: "brain", label: brain.label, brain: choice.brain, model: choice.model },
     );
 
+  // A note stays open for a moment, so a pause for breath doesn't end it.
+  function takeNote(turn, found, said) {
+    noting = {
+      turn,
+      type: found.type,
+      word: found.word,
+      text: [found.text].filter(Boolean),
+      said: [said],
+      context: {
+        brain:
+          strict && choice.brain === "echo"
+            ? "none"
+            : `${choice.brain}${choice.model ? ` ${choice.model}` : ""}`,
+        lastReply: last?.parts.map((p) => p.text),
+        lastPartHeard: last ? last.at + 1 : undefined,
+        justBefore: recent.slice(-6),
+      },
+    };
+    if (!found.text) tell(turn, "Go ahead.");
+    waitNote();
+  }
+  function waitNote() {
+    clearTimeout(noting.timer);
+    const wait = noting.text.length ? NOTE_MS : 10000;
+    noting.timer = setTimeout(
+      () => (utter && Date.now() - utter.start < 30000 ? waitNote() : closeNote()),
+      wait,
+    );
+  }
+  function closeNote(quietly) {
+    if (!noting) return;
+    const { turn, type, word, text, said, context, timer } = noting;
+    clearTimeout(timer);
+    noting = undefined;
+    if (!text.length) return quietly || tell(turn, "Nothing saved.");
+    saved = saveNote({ type, word, text: text.join(" "), said: said.join(" "), context });
+    packet(turn, "noted", {
+      title: `Saved: ${type}`,
+      text: saved.text,
+      raw: JSON.stringify(saved, null, 2),
+      facts: [
+        ["Saved in", "notes.jsonl, on the server"],
+        ["Sent to a model", "No"],
+      ],
+    });
+    send({ t: "noted" });
+    if (!quietly) tell(turn, `${type[0].toUpperCase()}${type.slice(1)} saved.`);
+  }
+
   // Deterministic, and nothing on the list matches: a tone, and nothing else changes.
   function missed(turn) {
     replayUntil = Math.max(replayUntil, soundUntil); // the voice plays on, so its echo still has to be known
@@ -337,7 +391,7 @@ export function call(browser, speech) {
     if (command.id === "help")
       return tell(
         turn,
-        "You can say go next, go previous, play all, repeat last, stop, how fast was that, switch to Claude, or end call.",
+        "Start with suggestion, expectation, or unhappy to leave a note. You can also say go next, go previous, play all, repeat last, stop, how fast was that, switch to Claude, or end call.",
       );
     if (command.id === "strict") {
       strict = true;
@@ -601,11 +655,35 @@ export function call(browser, speech) {
       const command = commandFor(request.request);
       const over = held;
       held = false;
+      const said = request.request,
+        was = (became) => {
+          recent.push({ said, became });
+          recent = recent.slice(-6);
+        };
       if (command) {
         if (over) shush();
+        closeNote(true);
+        was(`command: ${command.say[0]}`);
         return obey(command, turn);
       }
-      if (strict) return missed(turn);
+      if (strict) {
+        const found = noting ? undefined : noteFor(said);
+        if (found) {
+          if (over) shush();
+          takeNote(turn, found, said);
+          return was(`note: ${found.type}`);
+        }
+        if (noting) {
+          if (over) shush();
+          noting.text.push(said);
+          noting.said.push(said);
+          waitNote();
+          return was("more of the note");
+        }
+        was("not recognized");
+        return missed(turn);
+      }
+      was("sent to the brain");
       queue.push({ ...request, turn });
       void think();
     },
@@ -616,6 +694,7 @@ export function call(browser, speech) {
   };
 
   function end() {
+    closeNote(true);
     session?.close();
     brain?.close();
     session = brain = mouth = last = utter = undefined;

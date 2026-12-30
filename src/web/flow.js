@@ -12,6 +12,7 @@ const ORDER = [
   "words",
   "dropped",
   "missed",
+  "noted",
   "command",
   "sent",
   "brain",
@@ -26,6 +27,7 @@ const LABEL = {
   words: "Words",
   dropped: "Dropped",
   missed: "No match",
+  noted: "Noted",
   command: "Command",
   sent: "Sent",
   brain: "Thinking",
@@ -218,7 +220,13 @@ function show(r, p) {
   body.append(list);
   if (p.raw) {
     const more = el("details");
-    more.append(el("summary", "What was sent, and what it already had"), el("pre", p.raw));
+    more.append(
+      el(
+        "summary",
+        p.stage === "noted" ? "The JSON that was saved" : "What was sent, and what it already had",
+      ),
+      el("pre", p.raw),
+    );
     body.append(more);
   }
   if (!$("sheet").open) $("sheet").showModal();
