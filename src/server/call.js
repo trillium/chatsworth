@@ -176,7 +176,18 @@ export function call(browser, speech) {
       send({ t: "mind", n: turns, at: Date.now(), ...e });
       if (e.tokens && brain?.turn) brain.turn.tokens = e.tokens;
     };
-    brain = makeBrain({ ...choice, instructions, watch });
+    // What the brain is really doing, for the page. Signs of life are passed on at most four times a second.
+    const state = (s) => {
+      const p = mine?.doing;
+      if (!p || mine !== brain) return;
+      const changed = s.phase && s.phase !== p.phase;
+      Object.assign(p, s);
+      if (!changed && Date.now() - p.at < 250) return;
+      p.at = Date.now();
+      send({ t: "state", u: mine.turn.u, phase: p.phase, detail: p.detail, words: p.words });
+    };
+    let mine;
+    brain = mine = makeBrain({ ...choice, instructions, watch, state });
     send({ t: "brain", label: brain.label, brain: choice.brain, model: choice.model });
   }
 
@@ -276,11 +287,16 @@ export function call(browser, speech) {
       });
       packet(turn, "brain", { title: "Thinking", live: true, facts: [["Done by", mine.label]] });
       try {
-        let first;
+        let first,
+          sofar = "";
+        mine.doing = { at: 0, words: 0 };
         const reply = await mine.reply(request, (piece) => {
           first ??= Date.now() - started;
+          sofar += piece;
+          mine.doing.words = sofar.split(/\s+/).filter(Boolean).length;
           send({ t: "delta", n, piece });
         });
+        mine.doing = undefined;
         if (mine !== brain) continue;
         const done = Date.now(),
           k = turn.tokens;
@@ -328,7 +344,13 @@ export function call(browser, speech) {
         last = { chunks: [], said: [], brainMs: turn.brainMs };
         session?.sendResult(id, reply, true);
       } catch (error) {
+        mine.doing = undefined;
         if (mine !== brain) continue;
+        packet(turn, "brain", {
+          title: "Stopped",
+          ms: Date.now() - started,
+          facts: [["Done by", mine.label]],
+        });
         packet(turn, "failed", { title: "The brain failed", text: error.message });
         send({ t: "reply", n, reply: "", error: error.message });
         tell(turn, "That did not finish. Something went wrong on my side.");

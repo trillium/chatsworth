@@ -21,8 +21,9 @@ const show = (d) =>
     8000,
   );
 
+// state({ phase, detail? }) says what it is really doing: line, loading, reading, asked, thinking or writing.
 // watch({ title, text?, raw? }) tells the page each thing that goes into or comes out of the brain.
-export function makeBrain({ brain, model, instructions, watch = () => {} }) {
+export function makeBrain({ brain, model, instructions, watch = () => {}, state = () => {} }) {
   if (brain === "echo")
     return {
       label: "Echo",
@@ -33,11 +34,13 @@ export function makeBrain({ brain, model, instructions, watch = () => {} }) {
         return `I heard: ${text}`;
       },
     };
-  return brain === "local" ? local(model, instructions, watch) : claude(model, instructions, watch);
+  return brain === "local"
+    ? local(model, instructions, watch, state)
+    : claude(model, instructions, watch, state);
 }
 
 // One Claude Code process per call: it keeps the conversation. No tools, no connectors, nothing saved.
-function claude(model, instructions, watch) {
+function claude(model, instructions, watch, state) {
   const m = BRAINS.claude.models.includes(model) ? model : BRAINS.claude.models[0];
   const args = [
     "-p",
@@ -111,15 +114,22 @@ function claude(model, instructions, watch) {
         text: `${d.model}, Claude Code ${d.claude_code_version}. Tools: ${d.tools?.length || "none"}. Connectors: ${d.mcp_servers?.length || "none"}.`,
       });
     }
-    if (d.subtype === "status" && d.status === "requesting")
+    if (d.subtype === "status" && d.status === "requesting") {
+      state({ phase: "asked", detail: "Sent to Anthropic. Nothing back yet." });
       watch({ title: "Sent to Anthropic, waiting" });
+    }
+    if (event?.type === "message_start")
+      state({ phase: "reading", detail: "Anthropic has started on it." });
+    if (event?.delta) state({});
     if (starts === "thinking") {
       thought = "";
+      state({ phase: "thinking", detail: "Thinking before it answers. Its words stay hidden." });
       watch({ title: "Thinking before it answers" });
     }
     if (starts === "text") {
       if (thought) watch({ title: "What it thought", text: thought });
       thought = "";
+      state({ phase: "writing", detail: "Words are coming out." });
       watch({ title: "Writing the reply" });
     }
     if (d.type === "result") {
@@ -172,7 +182,7 @@ function claude(model, instructions, watch) {
 }
 
 // A model in Ollama on the server. We send the whole conversation every turn.
-function local(model, instructions, watch) {
+function local(model, instructions, watch, state) {
   const m = BRAINS.local.models.includes(model) ? model : BRAINS.local.models[0];
   const history = [];
   const stop = new AbortController();
@@ -198,6 +208,40 @@ function local(model, instructions, watch) {
   loaded()
     .then((all) => all.length || chat({ stream: false, messages: [] }).then((r) => r.arrayBuffer()))
     .catch(() => {});
+  // Until the first word, ask Ollama once a second what it has loaded.
+  function watchLine() {
+    const look = async () => {
+      let all;
+      try {
+        all = await loaded();
+      } catch {
+        return;
+      }
+      if (!timer) return;
+      const other = all.find((x) => x.name !== m),
+        mine = all.some((x) => x.name === m);
+      if (mine) {
+        state({
+          phase: "reading",
+          detail:
+            "The model is loaded, but no words yet. It is reading, or sharing with other jobs.",
+        });
+      } else if (other) {
+        state({
+          phase: "line",
+          detail: `Not started. The server is busy with ${other.name}, and it keeps one model loaded at a time.`,
+        });
+      } else {
+        state({ phase: "loading", detail: "The model is being loaded into memory." });
+      }
+    };
+    let timer = setInterval(look, 1000);
+    void look();
+    return () => {
+      clearInterval(timer);
+      timer = undefined;
+    };
+  }
   return {
     label: `${m} in Ollama on the server`,
     context: history,
@@ -212,29 +256,38 @@ function local(model, instructions, watch) {
         text: `The whole call so far goes in every turn: ${messages.length} messages.`,
         raw: show(messages),
       });
-      const response = await chat({ stream: true, messages });
-      if (!response.ok) throw new Error(`Ollama answered HTTP ${response.status}`);
       let reply = "";
-      for await (const line of createInterface({ input: Readable.fromWeb(response.body) })) {
-        const d = JSON.parse(line);
-        if (d.error) throw new Error(d.error);
-        const piece = d.message?.content ?? "";
-        if (piece) {
-          reply += piece;
-          delta(piece);
+      const settled = watchLine();
+      try {
+        const response = await chat({ stream: true, messages });
+        if (!response.ok) throw new Error(`Ollama answered HTTP ${response.status}`);
+        for await (const line of createInterface({ input: Readable.fromWeb(response.body) })) {
+          const d = JSON.parse(line);
+          if (d.error) throw new Error(d.error);
+          const piece = d.message?.content ?? "";
+          if (piece) {
+            if (!reply) {
+              settled();
+              state({ phase: "writing", detail: "Words are coming out." });
+            }
+            reply += piece;
+            delta(piece);
+          }
+          if (d.done)
+            watch({
+              title: "Whole reply is back",
+              text: `${reply}\n\nRead ${d.prompt_eval_count ?? 0} tokens, wrote ${d.eval_count ?? 0}.`,
+              raw: show(d),
+              tokens: {
+                read: d.prompt_eval_count ?? 0,
+                wrote: d.eval_count ?? 0,
+                perSecond: d.eval_duration ? d.eval_count / (d.eval_duration / 1e9) : 0,
+                loadMs: (d.load_duration ?? 0) / 1e6,
+              },
+            });
         }
-        if (d.done)
-          watch({
-            title: "Whole reply is back",
-            text: `${reply}\n\nRead ${d.prompt_eval_count ?? 0} tokens, wrote ${d.eval_count ?? 0}.`,
-            raw: show(d),
-            tokens: {
-              read: d.prompt_eval_count ?? 0,
-              wrote: d.eval_count ?? 0,
-              perSecond: d.eval_duration ? d.eval_count / (d.eval_duration / 1e9) : 0,
-              loadMs: (d.load_duration ?? 0) / 1e6,
-            },
-          });
+      } finally {
+        settled();
       }
       history.push({ role: "user", content: text }, { role: "assistant", content: reply });
       return reply;
