@@ -670,4 +670,5 @@ const at = recall("scroll", 0);
 keepView("scroll", () => scrollY);
 for (const ms of [0, 500]) setTimeout(() => at && scrollY < at && scrollTo(0, at), ms); // some of it loads later
 
+void navigator.serviceWorker?.register("/sw.ts", { type: "module" }).catch(() => {});
 void comeBack();

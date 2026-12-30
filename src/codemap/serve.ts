@@ -38,7 +38,7 @@ export function page(name: string, source: string) {
       '<link rel="stylesheet"',
       '<script src="/codemap/browser.ts"></script>\n$&',
     );
-  if (!/\.[jt]s$/.test(name) || /^(files|mic)\./.test(name)) return undefined;
+  if (!/\.[jt]s$/.test(name) || /^(files|mic|sw)\./.test(name)) return undefined;
   const file = `${PAGE_NAME}/${name}`;
   const before = kept.get(name);
   if (before?.source === source) return before.code;

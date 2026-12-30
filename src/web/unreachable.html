@@ -1,0 +1,25 @@
+<!doctype html>
+<!-- What the installed app shows when the server can't be reached (sw.ts). It holds its own style, since nothing else loads. -->
+<html lang="en">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Chatsworth</title>
+<style>
+:root { color-scheme: light dark; }
+body { margin: 0; min-height: 100dvh; display: grid; place-items: center; font: 600 22px/1.4 system-ui, sans-serif; background: light-dark(#fff, #0f1420); color: light-dark(#16181d, #e9ecf2); }
+</style>
+<body>
+<p>Server unreachable</p>
+<script>
+// Goes back to the page by itself once the server answers.
+async function look() {
+  try {
+    if ((await fetch("/clicks.json", { signal: AbortSignal.timeout(4000) })).ok) return location.reload();
+  } catch { /* still out of reach */ }
+  setTimeout(look, 4000);
+}
+setTimeout(look, 4000);
+addEventListener("online", () => location.reload());
+document.addEventListener("visibilitychange", () => { if (!document.hidden) location.reload(); });
+</script>
+</body>
+</html>
