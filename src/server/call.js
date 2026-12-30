@@ -1,12 +1,15 @@
-// One call: browser mic -> speech server -> brain -> speech server -> browser speaker.
+// One call: browser mic -> speech server -> command or brain -> speech server -> browser speaker.
 // Every hand-over is sent to the page as a "packet", which it draws as an icon.
 import WebSocket from "ws";
 import { openLocalVoice } from "../speech/voice.ts";
-import { meaningful } from "../speech/words.ts";
+import { isEcho, meaningful } from "../speech/words.ts";
 import { BRAINS, makeBrain } from "./brain.js";
+import { commandFor } from "./commands.js";
 import { loadBetween, watchLoad } from "./load.js";
 
+const ECHO_MS = 1500;
 const s1 = (ms) => `${(ms / 1000).toFixed(1)} s`;
+const spokenSeconds = (ms) => `${(ms / 1000).toFixed(1)} seconds`;
 
 export function call(browser, speech) {
   let session,
@@ -21,7 +24,10 @@ export function call(browser, speech) {
   let utterances = 0,
     utter,
     silence = 800; // utter: what is being said now
-  let mouth; // the turn being read out
+  let mouth,
+    last,
+    replayUntil = 0,
+    dropping; // mouth: the turn being read out; last: the last reply's sound
   const queue = [];
   const send = (m) => browser.readyState === 1 && browser.send(JSON.stringify(m));
   const note = (text, kind = "note") => send({ t: "note", kind, text });
@@ -142,6 +148,26 @@ export function call(browser, speech) {
     session?.sendResult("command", text, true);
   }
 
+  function replay(turn) {
+    if (!last?.chunks.length) return tell(turn, "There is nothing to repeat yet.");
+    const ms = last.chunks.reduce((sum, c) => sum + c.length, 0) / 48;
+    replayUntil = Date.now() + ms;
+    mouth = undefined;
+    for (const chunk of last.chunks) browser.send(chunk);
+    packet(turn, "played", {
+      title: "The same sound again",
+      ms,
+      text: last.said.join(" "),
+      facts: [
+        ["Lasts", s1(ms)],
+        ["From", "The last reply, kept in memory"],
+        ["New speech made", "None"],
+      ],
+    });
+    total(turn, Date.now(), "command");
+    loads(turn);
+  }
+
   function useBrain(next) {
     brain?.close();
     queue.length = 0;
@@ -152,6 +178,43 @@ export function call(browser, speech) {
     };
     brain = makeBrain({ ...choice, instructions, watch });
     send({ t: "brain", label: brain.label, brain: choice.brain, model: choice.model });
+  }
+
+  function obey(command, turn) {
+    packet(turn, "command", {
+      title: `Command: ${command.say[0]}`,
+      text: command.does,
+      facts: [
+        ["Matched", "Word for word, by the page"],
+        ["Sent to a model", "No"],
+      ],
+    });
+    if (command.id === "repeat") return replay(turn);
+    if (command.id === "quiet") {
+      queue.length = 0;
+      if (running) dropping = brain?.turn;
+      return send({ t: "cut" });
+    }
+    if (command.id === "fresh") {
+      useBrain(choice);
+      return tell(turn, "Starting over.");
+    }
+    if (command.id === "local") {
+      useBrain({ brain: "local", model: BRAINS.local.models[0] });
+      return tell(turn, "A local model is thinking now.");
+    }
+    if (command.id === "claude") {
+      useBrain({ brain: "claude", model: BRAINS.claude.models[0] });
+      return tell(turn, "Claude is thinking now.");
+    }
+    if (command.id === "timing")
+      return tell(
+        turn,
+        last?.total
+          ? `You waited ${spokenSeconds(last.total)}. Thinking took ${spokenSeconds(last.brainMs)} of that.`
+          : "Nothing to time yet.",
+      );
+    if (command.id === "end") return end();
   }
 
   // From your last word to the first sound back.
@@ -249,7 +312,7 @@ export function call(browser, speech) {
           to: done,
           facts,
         });
-        const newer = queue.length > 0;
+        const newer = queue.length > 0 || dropping === turn;
         packet(turn, "reply", {
           title: "The reply",
           text: reply,
@@ -262,6 +325,7 @@ export function call(browser, speech) {
         }
         speaking = { n, at: Date.now() };
         mouth = { turn, at: Date.now(), made: 0, audio: 0, sentences: 0, keep: true };
+        last = { chunks: [], said: [], brainMs: turn.brainMs };
         session?.sendResult(id, reply, true);
       } catch (error) {
         if (mine !== brain) continue;
@@ -275,21 +339,32 @@ export function call(browser, speech) {
 
   const events = {
     heard(text) {
+      const now = Date.now();
+      if (now < replayUntil + ECHO_MS && last && isEcho(text, last.said)) return; // the replay, heard by the mic
       handled = true;
+      if (now < replayUntil) {
+        replayUntil = 0;
+        send({ t: "cut" });
+      }
       send({ t: "heard", text });
     },
     said(text) {
-      if (mouth?.keep) send({ t: "said", text: text.trim() });
+      if (mouth?.keep) {
+        last?.said.push(text.trim());
+        send({ t: "said", text: text.trim() });
+      }
     },
     audio(pcm) {
       if (mouth && !mouth.first) {
         mouth.first = Date.now();
         total(mouth.turn, mouth.first, mouth.keep ? brain?.label : "command");
+        if (mouth.keep && last) last.total = mouth.turn.total;
       }
       if (speaking && mouth?.keep) {
         send({ t: "sound", n: speaking.n, ms: Date.now() - speaking.at });
         speaking = undefined;
       }
+      if (mouth?.keep) last?.chunks.push(pcm);
       if (browser.readyState === 1) browser.send(pcm);
     },
     cut() {
@@ -301,7 +376,10 @@ export function call(browser, speech) {
       send({ t: "cut" });
     },
     work(request) {
+      if (!handled) return; // an echo of a replay
       const turn = utter ?? newUtterance();
+      const command = commandFor(request.request);
+      if (command) return obey(command, turn);
       queue.push({ ...request, turn });
       void think();
     },
@@ -314,7 +392,7 @@ export function call(browser, speech) {
   function end() {
     session?.close();
     brain?.close();
-    session = brain = mouth = utter = undefined;
+    session = brain = mouth = last = utter = undefined;
     queue.length = 0;
     unwatch?.();
     send({ t: "ended" });

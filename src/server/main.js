@@ -6,6 +6,7 @@ import { WebSocketServer } from "ws";
 import { localSpeechServer } from "../speech/server.ts";
 import { BRAINS } from "./brain.js";
 import { call } from "./call.js";
+import { COMMANDS } from "./commands.js";
 import { config } from "./config.js";
 
 const JS = "text/javascript; charset=utf-8";
@@ -25,6 +26,7 @@ const json = (response, data) =>
 function handle(request, response) {
   const path = request.url.split("?")[0];
   if (path === "/brains.json") return json(response, BRAINS);
+  if (path === "/commands.json") return json(response, COMMANDS);
   const page = PAGES[path];
   if (!page) return response.writeHead(404).end("Not found");
   response.writeHead(200, { "content-type": page[1], "cache-control": "no-store" });
