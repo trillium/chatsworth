@@ -1,5 +1,5 @@
 // The page in a headless browser, whose microphone plays the test speech. Pictures go to e2e/shots.
-// bun e2e/page.ts [flow] [strict] [notes] [map]
+// bun e2e/page.ts [flow] [strict] [notes] [buttons] [sounds] [map]
 import assert from "node:assert/strict";
 import { fileURLToPath } from "node:url";
 import { chromium, type ViewportSize } from "playwright";
@@ -105,6 +105,41 @@ const TESTS: Record<string, (server: Server) => Promise<void>> = {
     await page.screenshot({ path: shot("phone-notes") });
     await close();
   },
+  async buttons({ url }) {
+    const { page, close } = await open(url, "question", PHONE);
+    await page.selectOption("#brain", "echo");
+    await page.selectOption("#listen", "clicks");
+    await page.click("#go");
+    await page.click("#c-start");
+    await page.waitForSelector("#clicks[data-state=dictating]");
+    await page.waitForFunction(() => /cat/i.test(document.querySelector("textarea")?.value ?? ""));
+    await page.click("#c-stop");
+    await page.waitForSelector("#clicks[data-state=review]");
+    assert.equal(await page.locator(".packet.sent").count(), 0);
+    await page.waitForFunction(() => !/Writing down/.test(document.body.innerText));
+    await page.screenshot({ path: shot("phone-draft") });
+    await page.fill("#c-draft", "What makes the sky look blue at noon?");
+    await page.click("#c-submit");
+    await page.waitForSelector(".packet.played");
+    assert.match(await page.innerText("#side-flow .turn .said"), /sky look blue/);
+    assert.equal(await page.inputValue("#c-draft"), "");
+    await close();
+  },
+  async sounds({ url }) {
+    const { page, close } = await open(url, "question", PHONE, "dark");
+    await page.selectOption("#brain", "echo");
+    await page.selectOption("#listen", "clicks");
+    await page.click("#go");
+    await page.waitForFunction(() => /Almost: Cluck/.test(document.body.innerText));
+    await page.waitForSelector("#clicks[data-state=dictating]");
+    await page.waitForSelector("#clicks[data-state=review]");
+    await page.screenshot({ path: shot("phone-sounds") });
+    await page.waitForSelector(".packet.played");
+    assert.match(await page.innerText("#side-flow .turn .said"), /cat/i);
+    await page.click("button[data-tab=setup]");
+    assert.match(await page.innerText("#click-list"), /Cluck, twice/);
+    await close();
+  },
   async map({ url }) {
     const { page, close } = await open(url, "question", PHONE, "dark");
     const row = (file: string) => page.locator(`.f-row:not(.f-folder):has-text("${file}")`);
@@ -134,7 +169,7 @@ const TESTS: Record<string, (server: Server) => Promise<void>> = {
 await makeAudio();
 let failed = 0;
 for (const name of process.argv[2] ? process.argv.slice(2) : Object.keys(TESTS)) {
-  const server = await startServer({ map: name === "map" });
+  const server = await startServer({ map: name === "map", detector: name === "sounds" });
   try {
     await TESTS[name](server);
     console.log(`ok      ${name}`);
