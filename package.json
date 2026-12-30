@@ -1,0 +1,14 @@
+{
+  "name": "chatsworth",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Talk out loud with a language model. The hearing and the speaking run on your own computer.",
+  "license": "MIT",
+  "type": "module",
+  "scripts": {
+    "format": "biome check --write ."
+  },
+  "devDependencies": {
+    "@biomejs/biome": "^2.5.0"
+  }
+}
