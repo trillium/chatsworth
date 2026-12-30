@@ -8,7 +8,7 @@ busy the computer was.
 
 ## Start
 
-You need [Node](https://nodejs.org) 24 or newer and [pnpm](https://pnpm.io), on macOS or Linux.
+You need [Bun](https://bun.sh) 1.4 or newer and [pnpm](https://pnpm.io), on macOS or Linux.
 
 ```sh
 pnpm install
@@ -24,13 +24,13 @@ on. Anyone who can open the page can talk to your models, so keep it on a networ
 
 ## Brains
 
-| Brain | What it needs |
-| --- | --- |
-| Claude | [Claude Code](https://claude.com/claude-code), signed in. It gets no tools, and an empty folder to run in. |
-| Local model | [Ollama](https://ollama.com) and a model from your settings |
-| Tiny model | The same, here or on a second computer that `tiny.ssh` names |
-| Deterministic | Nothing. Only the listed commands act. |
-| Echo | Nothing. It repeats your words. |
+| Brain         | What it needs                                                                                              |
+| ------------- | ---------------------------------------------------------------------------------------------------------- |
+| Claude        | [Claude Code](https://claude.com/claude-code), signed in. It gets no tools, and an empty folder to run in. |
+| Local model   | [Ollama](https://ollama.com) and a model from your settings                                                |
+| Tiny model    | The same, here or on a second computer that `tiny.ssh` names                                               |
+| Deterministic | Nothing. Only the listed commands act.                                                                     |
+| Echo          | Nothing. It repeats your words.                                                                            |
 
 ## By voice
 
@@ -46,8 +46,14 @@ on. Anyone who can open the page can talk to your models, so keep it on a networ
 
 ## Tests
 
-`pnpm test:calls` holds whole calls over a socket, and `pnpm test:page` drives the page in a headless browser. Both make
+`pnpm test` runs the unit tests. `pnpm test:calls` holds whole calls over a socket, and `pnpm test:page` drives the page in a headless browser. The last two make
 their own speech with the page's voice. The calls named `parts` and `strict` use Claude, and `tiny` uses the tiny model.
+
+## Working on it
+
+It is TypeScript with no build step: Bun runs it as it is, and the types come out as the browser asks for a file. pnpm
+installs the packages. Commits follow `type(scope): description`, and the hooks check that along with the types, the
+formatting and the spelling. [CLAUDE.md](CLAUDE.md) and [ENFORCEMENT.md](ENFORCEMENT.md) hold the rest.
 
 ## Licence
 
