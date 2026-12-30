@@ -71,12 +71,13 @@ export const COMMANDS: Command[] = [
   },
   { id: "end", say: ["end call", "end the call", "hang up"], does: "Ends the call." },
 ];
-const plain = (text: string) =>
+/** Words as commands are compared: lower case, no marks, no "please". */
+export const plain = (text: string) =>
   text
     .toLowerCase()
     .replace(/[^a-z0-9 ]+/g, " ")
     .replace(/\b(please)\b/g, " ")
     .replace(/\s+/g, " ")
     .trim();
-const table = new Map(COMMANDS.flatMap((c) => c.say.map((s) => [s, c] as const)));
+const table = new Map(COMMANDS.flatMap((c) => c.say.map((s) => [plain(s), c] as const)));
 export const commandFor = (text: string) => table.get(plain(text));
