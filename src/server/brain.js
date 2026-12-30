@@ -182,6 +182,9 @@ function claude(model, instructions, watch, state) {
 }
 
 // A model in Ollama on the server. We send the whole conversation every turn.
+const LINE_MS = 20000,
+  READ_MS = 30000,
+  FIRST_MS = 60000; // how long to wait in line, once loaded, and in all
 function local(model, instructions, watch, state) {
   const m = BRAINS.local.models.includes(model) ? model : BRAINS.local.models[0];
   const history = [];
@@ -190,11 +193,11 @@ function local(model, instructions, watch, state) {
     (await (await fetch(`${config.ollama.url}/api/ps`, { signal: stop.signal })).json()).models ??
     [];
   // Asking a loaded model for another context size makes Ollama reload it, after every other job on it ends.
-  const chat = async (body) => {
+  const chat = async (body, signal = stop.signal) => {
     const size = (await loaded()).find((x) => x.name === m)?.context_length ?? 8192;
     return fetch(`${config.ollama.url}/api/chat`, {
       method: "POST",
-      signal: stop.signal,
+      signal,
       body: JSON.stringify({
         model: m,
         keep_alive: "5m",
@@ -208,8 +211,10 @@ function local(model, instructions, watch, state) {
   loaded()
     .then((all) => all.length || chat({ stream: false, messages: [] }).then((r) => r.arrayBuffer()))
     .catch(() => {});
-  // Until the first word, ask Ollama once a second what it has loaded.
-  function watchLine() {
+  // Until the first word, ask Ollama once a second what it has loaded, and give up rather than wait forever.
+  function watchLine(give) {
+    const from = Date.now();
+    let lineFrom, readFrom;
     const look = async () => {
       let all;
       try {
@@ -221,19 +226,31 @@ function local(model, instructions, watch, state) {
       const other = all.find((x) => x.name !== m),
         mine = all.some((x) => x.name === m);
       if (mine) {
+        lineFrom = undefined;
+        readFrom ??= Date.now();
         state({
           phase: "reading",
           detail:
             "The model is loaded, but no words yet. It is reading, or sharing with other jobs.",
         });
       } else if (other) {
+        lineFrom ??= Date.now();
         state({
           phase: "line",
           detail: `Not started. The server is busy with ${other.name}, and it keeps one model loaded at a time.`,
         });
       } else {
+        lineFrom = undefined;
         state({ phase: "loading", detail: "The model is being loaded into memory." });
       }
+      if (lineFrom && Date.now() - lineFrom > LINE_MS)
+        give(`The server is busy with ${other.name}, so ${m} never started.`);
+      else if (readFrom && Date.now() - readFrom > READ_MS)
+        give(
+          `${m} is loaded, but gave no words in ${READ_MS / 1000} seconds. Other jobs are probably using it.`,
+        );
+      else if (Date.now() - from > FIRST_MS)
+        give(`${m} gave no words in ${FIRST_MS / 1000} seconds.`);
     };
     let timer = setInterval(look, 1000);
     void look();
@@ -256,10 +273,18 @@ function local(model, instructions, watch, state) {
         text: `The whole call so far goes in every turn: ${messages.length} messages.`,
         raw: show(messages),
       });
-      let reply = "";
-      const settled = watchLine();
+      const mine = new AbortController();
+      let busy,
+        reply = "";
+      const settled = watchLine((why) => {
+        busy = Object.assign(new Error(why), { busy: true });
+        mine.abort();
+      });
       try {
-        const response = await chat({ stream: true, messages });
+        const response = await chat(
+          { stream: true, messages },
+          AbortSignal.any([stop.signal, mine.signal]),
+        );
         if (!response.ok) throw new Error(`Ollama answered HTTP ${response.status}`);
         for await (const line of createInterface({ input: Readable.fromWeb(response.body) })) {
           const d = JSON.parse(line);
@@ -286,6 +311,8 @@ function local(model, instructions, watch, state) {
               },
             });
         }
+      } catch (error) {
+        throw busy ?? error;
       } finally {
         settled();
       }

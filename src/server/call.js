@@ -347,13 +347,21 @@ export function call(browser, speech) {
         mine.doing = undefined;
         if (mine !== brain) continue;
         packet(turn, "brain", {
-          title: "Stopped",
+          title: error.busy ? "Gave up waiting" : "Stopped",
           ms: Date.now() - started,
           facts: [["Done by", mine.label]],
         });
-        packet(turn, "failed", { title: "The brain failed", text: error.message });
+        packet(turn, "failed", {
+          title: error.busy ? "The model was busy" : "The brain failed",
+          text: error.message,
+        });
         send({ t: "reply", n, reply: "", error: error.message });
-        tell(turn, "That did not finish. Something went wrong on my side.");
+        tell(
+          turn,
+          error.busy
+            ? "The local model is busy with other work. Say switch to Claude to keep talking."
+            : "That did not finish. Something went wrong on my side.",
+        );
       }
     }
     running = false;
