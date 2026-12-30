@@ -102,7 +102,10 @@ export type ToPage =
     }
   | { t: "sound"; n: number; ms: number }
   | { t: "heard" | "said"; text: string }
-  | { t: "cut" | "tone" | "noted" | "ended" };
+  | { t: "tone"; kind?: ClickAct }
+  | { t: "clicks"; state: ClickState; draft: string; writing: boolean }
+  | { t: "noise"; name: string; near: boolean; power?: number; prob?: number }
+  | { t: "cut" | "noted" | "ended" };
 
 export type ToServer =
   | {
@@ -111,9 +114,15 @@ export type ToServer =
       model?: string;
       voices?: Partial<Voices>;
       instructions?: string;
+      /** Whether your words count all the time, or only between clicks. */
+      listen?: "open" | "clicks";
+      /** How much louder the click detector hears the microphone. */
+      boost?: number;
     }
   | { t: "stop" }
-  | { t: "go"; i: number };
+  | { t: "go"; i: number }
+  | { t: "press"; do: ClickAct | "clear" }
+  | { t: "draft"; text: string };
 
 export type Command = { id: string; say: string[]; does: string };
 

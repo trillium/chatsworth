@@ -42,5 +42,6 @@ export const config = {
       ...given.clicks?.sounds,
     },
   },
+  sounds: resolve(DATA, "sounds.jsonl"), // clicks that were heard, for tuning a detector
   notes: resolve(process.env.CHATSWORTH_NOTES ?? resolve(DATA, "notes.jsonl")),
 };
