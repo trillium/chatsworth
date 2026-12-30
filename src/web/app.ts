@@ -12,6 +12,7 @@ import { clicksPanel, showClicks, showNoise } from "./clicks.ts";
 import { $, el } from "./dom.ts";
 import { callStarted, filesTab, turnLost } from "./files.ts";
 import { clearFlow, loadNow, loads, packet, parts, state, total } from "./flow.ts";
+import { icon } from "./icons.ts";
 
 type Line = {
   box: HTMLElement;
@@ -249,7 +250,18 @@ function tab(name = "flow") {
   for (const b of tabs) b.setAttribute("aria-pressed", String(b.dataset.tab === name));
   filesTab(name === "files");
 }
-for (const b of tabs) b.onclick = () => tab(b.dataset.tab);
+const PICTURES: Record<string, string> = {
+  flow: "flow",
+  sounds: "bird",
+  voice: "sound",
+  mind: "brain",
+  files: "files",
+  setup: "setup",
+};
+for (const b of tabs) {
+  b.prepend(icon(PICTURES[b.dataset.tab ?? "flow"]));
+  b.onclick = () => tab(b.dataset.tab);
+}
 tab();
 
 let awake: WakeLockSentinel | undefined; // keeps the phone's screen on during a call

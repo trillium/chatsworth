@@ -30,7 +30,7 @@
 <div class="gauge" id="l-mem"><span>Memory</span><b>–</b><u><i></i></u></div>
 <p class="small" id="l-tools">The server's load shows here during a call.</p>
 </section>
-<nav class="tabs"><button type="button" data-tab="flow">Flow</button><button type="button" data-tab="voice"><span class="narrow">Voice</span><span class="wide">Side by side</span></button><button type="button" data-tab="mind" class="narrow">Brain</button><button type="button" data-tab="files">Files</button><button type="button" data-tab="setup">Setup</button></nav>
+<nav class="tabs"><button type="button" data-tab="flow">Flow</button><button type="button" data-tab="sounds">Sounds</button><button type="button" data-tab="voice"><span class="narrow">Voice</span><span class="wide">Side by side</span></button><button type="button" data-tab="mind" class="narrow">Brain</button><button type="button" data-tab="files">Files</button><button type="button" data-tab="setup">Setup</button></nav>
 <main>
 <section id="side-flow">
 <div id="flow"><p class="small">Nothing yet. Press Start call, allow the microphone, and talk. Each thing you say becomes a row of icons, and tapping one shows what it carried.</p></div>
@@ -63,18 +63,24 @@
 <div id="f-programs"></div>
 </div>
 </section>
+<section id="side-sounds">
+<h2>Talking with clicks</h2>
+<p class="small">Pick “With clicks” under Listen before you start a call. Your words then count only between Start and Stop, and wait as a draft until you submit them. Say “scratch that” on its own to drop what you said last.</p>
+<p class="small" id="s-none">The buttons do it all. To do it with sounds from your mouth, name a click detector in the settings.</p>
+<div id="s-with" hidden>
+<h2>Your sounds</h2>
+<p class="small">A sound lights up green when it counts, and orange when it was almost loud or clear enough.</p>
+<div id="s-rows"></div>
+<p class="bar"><label>Boost for sounds <select id="boost"><option>1</option><option>2</option><option>4</option><option>8</option></select></label></p>
+<p class="small">The microphone stays on so that it can hear them. Raise the boost if yours show as “almost”: it changes only what the detector hears.</p>
+<h2>Just heard</h2>
+<ol id="s-trail" data-empty="1"><li class="small">Nothing in this visit yet.</li></ol>
+</div>
+</section>
 <section id="side-setup">
 <h2>Commands you can say</h2>
 <p class="small">Said on their own, these run the same way every time. The page matches the words itself, so they never reach the brain or join its chat. Pick Deterministic as the brain, or say “commands only”, and nothing else does anything: other words just get a tone.</p>
 <dl id="commands"></dl>
-<h2>Talking with clicks</h2>
-<p class="small">Pick “With clicks” under Listen before you start a call. Your words then count only between Start and Stop, and wait as a draft until you submit them. Say “scratch that” on its own to drop what you said last.</p>
-<p class="small" id="click-buttons">The buttons do it all. To do it with sounds from your mouth, name a click detector in the settings.</p>
-<div id="click-sounds" hidden>
-<dl id="click-list"></dl>
-<p class="bar"><label>Boost for clicks <select id="boost"><option>1</option><option>2</option><option>4</option><option>8</option></select></label></p>
-<p class="small">The microphone stays on so that it can hear the clicks. Raise the boost if yours show as “almost”: it changes only what the detector hears.</p>
-</div>
 <h2>Notes you can leave</h2>
 <p class="small">In Deterministic, start with one of these and keep talking. A pause of two and a half seconds ends the note. Each is saved as JSON on the server, with what was said just before it, for whoever works on the page.</p>
 <dl id="note-kinds"></dl>

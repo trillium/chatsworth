@@ -161,7 +161,13 @@ meter {
 }
 .tabs button {
   flex: 1;
-  padding: 8px 6px;
+  min-width: 0;
+  padding: 6px 2px;
+  font-size: 12px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
 }
 .tabs button[aria-pressed="true"] {
   background: var(--hi-soft);
@@ -172,6 +178,7 @@ main > section,
   display: none;
 }
 body[data-tab="flow"] #side-flow,
+body[data-tab="sounds"] #side-sounds,
 body[data-tab="setup"] #side-setup {
   display: block;
 }
@@ -420,6 +427,11 @@ ol.path li.on {
 .narrow {
   display: none;
 }
+@media (min-width: 761px) {
+  .tabs button.narrow {
+    display: none;
+  }
+}
 @media (max-width: 760px) {
   .wide {
     display: none;
@@ -550,4 +562,70 @@ ol.path li.on {
   background: var(--hi-soft);
   box-shadow: inset 0 0 0 1px var(--hi);
   font-weight: 600;
+}
+
+/* Sounds: the last one, and a row for each that lights up when it is heard. */
+:root {
+  --good: #1d7a3c;
+  --good-soft: #dff3e5;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --good: #6fd08f;
+    --good-soft: #173524;
+  }
+}
+#s-last {
+  font-size: 18px;
+}
+.s-row {
+  display: flex;
+  gap: 12px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 12px;
+  margin: 8px 0;
+}
+.s-row p {
+  margin: 0;
+}
+.s-row ul {
+  margin: 6px 0 0;
+  padding-left: 18px;
+}
+.s-row > .icon svg {
+  width: 30px;
+  height: 30px;
+}
+.s-row.lit {
+  animation: lit 1.5s;
+}
+.s-row.near {
+  animation: near 1.5s;
+}
+@keyframes lit {
+  0%,
+  60% {
+    background: var(--good-soft);
+    border-color: var(--good);
+  }
+}
+@keyframes near {
+  0%,
+  60% {
+    background: var(--warn-soft);
+    border-color: var(--warn);
+  }
+}
+#s-trail {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+#s-trail li {
+  padding: 6px 0;
+  border-bottom: 1px solid var(--line);
+}
+#s-trail li.near {
+  color: var(--warn);
 }

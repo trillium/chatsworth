@@ -136,8 +136,10 @@ const TESTS: Record<string, (server: Server) => Promise<void>> = {
     await page.screenshot({ path: shot("phone-sounds") });
     await page.waitForSelector(".packet.played");
     assert.match(await page.innerText("#side-flow .turn .said"), /cat/i);
-    await page.click("button[data-tab=setup]");
-    assert.match(await page.innerText("#click-list"), /Cluck, twice/);
+    await page.click("button[data-tab=sounds]");
+    assert.match(await page.innerText("#s-rows"), /Cluck heard 2, almost 1/);
+    assert.match(await page.innerText("#s-trail"), /Tongue click, submitted the draft/);
+    await page.screenshot({ path: shot("phone-sounds-tab") });
     await close();
   },
   async map({ url }) {
