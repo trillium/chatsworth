@@ -13,7 +13,8 @@
     "test:page": "bun e2e/page.ts",
     "type-check": "tsc --noEmit",
     "test": "bun test test",
-    "prepare": "husky"
+    "prepare": "husky",
+    "lint": "biome check ."
   },
   "dependencies": {
     "typescript": "^5.9.3",
@@ -24,10 +25,18 @@
     "@types/bun": "^1.4.0",
     "@types/ws": "^8.18.0",
     "husky": "^9.1.7",
+    "lint-staged": "^15.2.0",
     "playwright": "^1.59.0"
   },
   "engines": {
     "bun": ">=1.4"
   },
-  "packageManager": "pnpm@12.9.0"
+  "packageManager": "pnpm@12.9.0",
+  "lint-staged": {
+    "*.{js,mjs,ts,json,css}": "biome check --write --no-errors-on-unmatched",
+    "*.ts": [
+      "bun scripts/check-no-emoji.mjs",
+      "bash scripts/tsc-staged.sh"
+    ]
+  }
 }

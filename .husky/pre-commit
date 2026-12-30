@@ -1,5 +1,7 @@
 #!/usr/bin/env sh
 
+pnpm exec lint-staged
+
 # --- Lock file guard ---
 # Rejects lock files from the wrong package manager. Canon uses pnpm.
 WRONG_LOCKS="package-lock.json yarn.lock bun.lockb"
