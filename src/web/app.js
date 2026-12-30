@@ -1,0 +1,245 @@
+// The page on your device: the microphone and speaker, and the call to the server.
+const $ = (id) => document.getElementById(id);
+let brains = {}; // each brain and its models, as the server lists them
+const WHERE = {
+  claude: "Claude, by way of Claude Code on the server.",
+  local: "A local model on the server.",
+  echo: "Nobody. It repeats you.",
+};
+
+function pickBrain() {
+  const brain = $("brain").value,
+    models = brains[brain]?.models ?? [];
+  $("model").replaceChildren(...models.map((m) => new Option(m, m)));
+  $("model").disabled = !models.length;
+  $("where").textContent = WHERE[brain];
+}
+$("brain").onchange = pickBrain;
+pickBrain();
+fetch("/brains.json")
+  .then((r) => r.json())
+  .then((list) => {
+    brains = list;
+    pickBrain();
+  });
+
+const el = (tag, text, className) =>
+  Object.assign(document.createElement(tag), {
+    textContent: text ?? "",
+    className: className ?? "",
+  });
+const light = (id, on) => $(`p-${id}`).classList.toggle("on", on);
+const status = (text) => {
+  $("status").textContent = text;
+};
+
+let socket,
+  audio,
+  stream,
+  nextTime = 0,
+  playing = new Set(),
+  turns = new Map(),
+  heardLine,
+  live = false,
+  empty = true,
+  thinking = false;
+
+function add(node) {
+  if (empty) {
+    $("log").replaceChildren();
+    empty = false;
+  }
+  $("log").prepend(node);
+  return node;
+}
+
+function turn(n) {
+  if (turns.has(n)) return turns.get(n);
+  const box = add(el("div", "", "box"));
+  const t = {
+    box,
+    heard: el("p"),
+    sent: el("details"),
+    reply: el("p"),
+    said: el("p", "", "small"),
+    time: el("p", "", "small"),
+  };
+  box.append(t.heard, t.sent, t.reply, t.said, t.time);
+  turns.set(n, t);
+  return t;
+}
+
+function play(data) {
+  const samples = new Int16Array(data);
+  const buffer = audio.createBuffer(1, samples.length, 24000);
+  const channel = buffer.getChannelData(0);
+  for (let i = 0; i < samples.length; i++) channel[i] = samples[i] / 32768;
+  const source = audio.createBufferSource();
+  source.buffer = buffer;
+  source.connect(audio.destination);
+  nextTime = Math.max(audio.currentTime + 0.05, nextTime);
+  source.start(nextTime);
+  nextTime += buffer.duration;
+  playing.add(source);
+  light("tts", true);
+  light("spk", true);
+  source.onended = () => {
+    playing.delete(source);
+    if (!playing.size) {
+      light("tts", false);
+      light("spk", false);
+    }
+  };
+}
+
+function hush() {
+  for (const source of playing) source.stop();
+  playing.clear();
+  nextTime = 0;
+  light("tts", false);
+  light("spk", false);
+}
+
+function receive(m) {
+  if (m.t === "ready") {
+    live = true;
+    status(`Listening. Talk now. Thinking: ${m.brain}.`);
+    $("go").disabled = false;
+  }
+  if (m.t === "heard") {
+    heardLine = m.text;
+    light("stt", true);
+    setTimeout(() => light("stt", false), 600);
+    if (thinking) add(el("p", `Heard while the last reply was still coming: “${m.text}”`, "small"));
+  }
+  if (m.t === "sent") {
+    const t = turn(m.n);
+    t.heard.append(el("b", "You: "), m.latest);
+    const exact = [
+      `Instructions:\n${m.instructions}`,
+      m.earlier.length
+        ? `Earlier in this call:\n${m.earlier.map((e) => `${e.role}: ${e.content}`).join("\n")}`
+        : `Earlier turns in this call: ${m.earlierTurns}`,
+      `Latest words:\n${m.latest}`,
+    ];
+    t.sent.append(
+      el("summary", `Sent to ${m.to}. Tap to see what was sent.`),
+      el("pre", exact.join("\n\n")),
+    );
+    t.reply.append(el("b", "Came back: "), (t.text = el("span")));
+    light("brain", true);
+    thinking = true;
+  }
+  if (m.t === "delta") turn(m.n).text.textContent += m.piece;
+  if (m.t === "reply") {
+    const t = turn(m.n);
+    light("brain", false);
+    thinking = false;
+    if (m.error) {
+      t.reply.append(el("span", ` Failed: ${m.error}`, "error"));
+      return;
+    }
+    t.text.textContent = m.reply;
+    if (m.newer) t.said.textContent = "Not spoken: you had said something newer.";
+    t.time.textContent = `Reply started after ${((m.first ?? m.whole) / 1000).toFixed(1)} s, finished after ${(m.whole / 1000).toFixed(1)} s.`;
+    t.latestTurn = true;
+    current = t;
+  }
+  if (m.t === "said") {
+    const line = current?.said ?? add(el("p", "", "small"));
+    line.textContent += line.textContent ? ` ${m.text}` : `Read aloud: ${m.text}`;
+  }
+  if (m.t === "sound")
+    turn(m.n).time.textContent += ` First sound ${(m.ms / 1000).toFixed(1)} s after that.`;
+  if (m.t === "cut") {
+    hush();
+    add(el("p", "You talked over it, so the voice stopped.", "small"));
+  }
+  if (m.t === "note") {
+    if (!live) status(m.text);
+    add(el("p", m.text, m.kind));
+  }
+  if (m.t === "ended") stop();
+}
+let current;
+
+async function start() {
+  $("go").disabled = true;
+  status("Asking for the microphone…");
+  try {
+    if (!navigator.mediaDevices)
+      throw new Error("this browser gives no microphone to this address");
+    audio = new AudioContext();
+    stream = await navigator.mediaDevices.getUserMedia({
+      audio: {
+        echoCancellation: true,
+        noiseSuppression: true,
+        autoGainControl: true,
+        channelCount: 1,
+      },
+    });
+    await audio.audioWorklet.addModule("/mic.js");
+    await audio.resume();
+    const node = new AudioWorkletNode(audio, "mic");
+    const silent = audio.createGain();
+    silent.gain.value = 0;
+    audio.createMediaStreamSource(stream).connect(node).connect(silent).connect(audio.destination);
+    socket = new WebSocket(
+      `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/call`,
+    );
+    socket.binaryType = "arraybuffer";
+    socket.onopen = () =>
+      socket.send(
+        JSON.stringify({
+          t: "start",
+          brain: $("brain").value,
+          model: $("model").value,
+          instructions: $("instructions").value,
+        }),
+      );
+    socket.onmessage = (event) =>
+      typeof event.data === "string" ? receive(JSON.parse(event.data)) : play(event.data);
+    socket.onclose = () => stop();
+    node.port.onmessage = (event) => {
+      const samples = new Int16Array(event.data);
+      let sum = 0;
+      for (const s of samples) sum += (s / 32768) ** 2;
+      const level = Math.sqrt(sum / samples.length);
+      $("level").value = level;
+      light("mic", level > 0.02);
+      if (live && socket.readyState === 1) socket.send(event.data);
+    };
+    $("go").textContent = "Stop call";
+    $("go").disabled = false;
+  } catch (error) {
+    stop();
+    status(`Could not start: ${error.message}`);
+  }
+}
+
+function stop() {
+  if (!audio) {
+    $("go").disabled = false;
+    return;
+  }
+  hush();
+  stream?.getTracks().forEach((track) => track.stop());
+  audio.close();
+  const old = socket;
+  audio = stream = socket = undefined;
+  live = false;
+  current = undefined;
+  thinking = false;
+  turns = new Map();
+  if (old) {
+    old.onclose = null;
+    old.close();
+  }
+  for (const id of ["mic", "stt", "brain", "tts", "spk"]) light(id, false);
+  $("level").value = 0;
+  $("go").textContent = "Start call";
+  $("go").disabled = false;
+  status("Not in a call.");
+}
+
+$("go").onclick = () => (audio ? stop() : void start());
