@@ -6,7 +6,18 @@ import { fileURLToPath } from "node:url";
 
 const ROOT = fileURLToPath(new URL("../..", import.meta.url));
 const FILE = resolve(ROOT, process.env.CHATSWORTH_CONFIG ?? "chatsworth.config.json");
-const given = existsSync(FILE) ? JSON.parse(readFileSync(FILE, "utf8")) : {};
+type Given = {
+  host?: string;
+  port?: number;
+  addresses?: string[];
+  cert?: string;
+  key?: string;
+  data?: string;
+  claude?: { command?: string; models?: string[] };
+  ollama?: { url?: string; models?: string[] };
+  tiny?: { url?: string; ssh?: string; models?: string[] };
+};
+const given: Given = existsSync(FILE) ? JSON.parse(readFileSync(FILE, "utf8")) : {};
 const DATA = resolve(ROOT, given.data ?? "data");
 
 export const config = {
@@ -19,6 +30,6 @@ export const config = {
   workspace: resolve(DATA, "brain"),
   claude: { command: "claude", models: ["sonnet", "opus", "haiku"], ...given.claude },
   ollama: { url: "http://127.0.0.1:11434", models: ["qwen3-coder:30b"], ...given.ollama },
-  tiny: { url: "http://127.0.0.1:11434", models: ["qwen2.5:0.5b"], ...given.tiny },
+  tiny: { url: "http://127.0.0.1:11434", ssh: "", models: ["qwen2.5:0.5b"], ...given.tiny },
   notes: resolve(process.env.CHATSWORTH_NOTES ?? resolve(DATA, "notes.jsonl")),
 };

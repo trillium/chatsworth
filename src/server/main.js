@@ -7,7 +7,7 @@ import { localSpeechServer } from "../speech/server.ts";
 import { BRAINS } from "./brain.js";
 import { call } from "./call.js";
 import { COMMANDS } from "./commands.js";
-import { config } from "./config.js";
+import { config } from "./config.ts";
 import { KINDS, readNotes } from "./notes.js";
 
 const JS = "text/javascript; charset=utf-8";

@@ -2,7 +2,7 @@
 import { appendFileSync, existsSync, mkdirSync, readFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { randomUUID } from "node:crypto";
-import { config } from "./config.js";
+import { config } from "./config.ts";
 
 const FILE = config.notes;
 

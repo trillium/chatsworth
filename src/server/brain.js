@@ -3,7 +3,7 @@ import { spawn } from "node:child_process";
 import { mkdirSync } from "node:fs";
 import { createInterface } from "node:readline";
 import { Readable } from "node:stream";
-import { config } from "./config.js";
+import { config } from "./config.ts";
 
 // Claude Code runs in this folder, which stays empty.
 mkdirSync(config.workspace, { recursive: true });

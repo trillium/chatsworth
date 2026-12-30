@@ -2,7 +2,7 @@
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import WebSocket from "ws";
-import { config } from "../src/server/config.js";
+import { config } from "../src/server/config.ts";
 import { localSpeechServer } from "../src/speech/server.ts";
 import { downsampler } from "../src/speech/words.ts";
 
