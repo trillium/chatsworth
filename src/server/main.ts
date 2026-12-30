@@ -12,6 +12,7 @@ import { COMMANDS } from "./commands.ts";
 import { config } from "./config.ts";
 import { readClip, readMisses } from "./misses.ts";
 import { KINDS, readNotes } from "./notes.ts";
+import { talon } from "./talon.ts";
 
 const JS = "text/javascript; charset=utf-8";
 const PAGES: Record<string, [file: string, type: string]> = {
@@ -56,7 +57,10 @@ function handle(request: IncomingMessage, response: ServerResponse) {
     if (!sound) return response.writeHead(404).end("Not found");
     return response.writeHead(200, { "content-type": "audio/wav" }).end(sound);
   }
-  if (path === "/commands.json") return json(response, COMMANDS);
+  if (path === "/commands.json") {
+    const yours = talon.commands().map(({ id, say, does }) => ({ id, say, does }));
+    return json(response, [...COMMANDS, ...yours]);
+  }
   if (path === "/clicks.json") return json(response, CLICKS);
   if (globalThis.codemap?.answer(path, request, response)) return; // the code map, when it is switched on
   const page = PAGES[path];
@@ -86,6 +90,7 @@ for (const address of config.addresses) {
   server.listen(config.port, address, () => console.log(`listening on ${address}:${config.port}`));
 }
 console.log(`open ${tls ? "https" : "http"}://${config.host}:${config.port}/`);
+void talon.refresh();
 for (const signal of ["SIGINT", "SIGTERM"])
   process.on(signal, () => {
     speech.close();

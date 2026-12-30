@@ -1,5 +1,6 @@
 // Which command words are most like, for when they match none.
 import { COMMANDS, plain } from "./commands.ts";
+import { talon } from "./talon.ts";
 
 /** How many letters have to change to get from one to the other. */
 function apart(a: string, b: string) {
@@ -21,7 +22,8 @@ export function closest(text: string) {
     const within = say.includes(" ") && ` ${said} `.includes(` ${say} `);
     return Math.max(letters, within ? 0.8 : 0);
   };
-  return COMMANDS.flatMap((c) => c.say)
+  return [...COMMANDS, ...talon.commands()]
+    .flatMap((c) => c.say)
     .map((say) => ({ say, score: Number(like(plain(say)).toFixed(2)) }))
     .reduce((best, one) => (one.score > best.score ? one : best));
 }

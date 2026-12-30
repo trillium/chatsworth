@@ -29,6 +29,7 @@ import { config } from "./config.ts";
 import { loadBetween, watchLoad } from "./load.ts";
 import { watchMisses } from "./misses.ts";
 import { type NoteStart, noteFor, saveNote, takeBack } from "./notes.ts";
+import { type TalonCommand, TalonError, talon } from "./talon.ts";
 import { details, type Found, type Item, use } from "./tools.ts";
 
 // The brain puts this between the parts of a reply. The voice reads one part, then waits for "go next".
@@ -542,6 +543,29 @@ export function call(browser: WebSocket, speech: LocalSpeechServer) {
     if (items) readOwn(turn, parts, { items, parts });
     else tell(turn, parts.join(" "));
   }
+  async function runTalon(turn: Turn, command: TalonCommand) {
+    looking = turn;
+    queue.length = 0;
+    if (running) dropping = brain?.turn;
+    const from = Date.now();
+    let said = "";
+    let why = "";
+    try {
+      said = await talon.run(command);
+    } catch (error) {
+      said = error instanceof TalonError ? error.say : "That did not work.";
+      why = messageOf(error);
+    }
+    if (looking !== turn || !session) return; // you went on, or the call ended
+    looking = undefined;
+    packet(turn, why ? "failed" : "looked", {
+      title: why ? "Talon did not run it" : "Ran by Talon",
+      ms: Date.now() - from,
+      text: why || said,
+      facts: [["Sent to a model", "No"]],
+    });
+    tell(turn, said);
+  }
   function openItem(turn: Turn, reply: Reply, list: List) {
     if (list.inside !== undefined) return go(turn, reply.at + 1);
     readOwn(turn, details(list.items[reply.at]), { ...list, inside: reply.at });
@@ -557,6 +581,7 @@ export function call(browser: WebSocket, speech: LocalSpeechServer) {
       ],
     });
     settle();
+    if ("call" in command) return void runTalon(turn, command as TalonCommand);
     const tool = config.tools[Number(command.id.match(/^tool (\d+)$/)?.[1])];
     if (tool) return void runTool(turn, tool);
     if (command.needs && last?.list) {
@@ -588,7 +613,7 @@ export function call(browser: WebSocket, speech: LocalSpeechServer) {
     if (command.id === "help")
       return tell(
         turn,
-        `Start with suggestion, expectation, or unhappy to leave a note. You can also say go next, go previous, play all, repeat last, stop, how fast was that, switch to Claude, or end call.${yours}`,
+        `Start with suggestion, expectation, or unhappy to leave a note. You can also say go next, go previous, play all, repeat last, stop, how fast was that, switch to Claude, or end call.${yours}${talon.commands().length ? " Your Talon commands work too." : ""}`,
       );
     if (command.id === "strict") {
       strict = true;
@@ -878,7 +903,8 @@ export function call(browser: WebSocket, speech: LocalSpeechServer) {
   // Words that count: a command, a note, or something for the brain.
   function route(said: string, turn: Turn) {
     looking = undefined;
-    const match = commandFor(said);
+    const match = commandFor(said) ?? talon.match(said); // the page's own words come first
+    void talon.refresh(30000); // so an edit to a .talon file is picked up
     const command = match?.needs && !last?.list ? undefined : match;
     const over = held;
     held = false;
@@ -966,6 +992,7 @@ export function call(browser: WebSocket, speech: LocalSpeechServer) {
   async function start(m: Extract<ToServer, { t: "start" }>) {
     if (session || brain) return;
     asked = String(m.instructions ?? "").slice(0, 4000);
+    void talon.refresh(5000);
     turns = 0;
     const from = Date.now();
     try {
