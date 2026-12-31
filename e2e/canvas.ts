@@ -99,6 +99,7 @@ const cutOff = (page: Page) =>
       if (b.scrollWidth > b.clientWidth + 1) wrong.push(`the button ${b.textContent} is cut`);
       const box = b.getBoundingClientRect();
       if (box.bottom > innerHeight || box.top < innerHeight * 0.75) wrong.push("a control is far");
+      if (box.left < 0 || box.right > innerWidth) wrong.push("a control is off the side");
     }
     if (!dock || dock.bottom > innerHeight) wrong.push("the controls are off the screen");
     return wrong;
