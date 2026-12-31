@@ -5,6 +5,7 @@ import https from "node:https";
 import { extname, join } from "node:path";
 import { type WebSocket, WebSocketServer } from "ws";
 import type { ClickSetup } from "../../contract/messages.ts";
+import { AGENT } from "./agent.ts";
 import { BRAINS } from "./brain.ts";
 import { browserCode } from "./browser-code.ts";
 import { call, parking } from "./call.ts";
@@ -62,7 +63,7 @@ function handle(request: IncomingMessage, response: ServerResponse) {
   }
   if (path === "/commands.json") {
     const yours = talon.commands().map(({ id, say, does }) => ({ id, say, does }));
-    return json(response, [...COMMANDS, ...yours]);
+    return json(response, [...COMMANDS, ...AGENT, ...yours]);
   }
   if (path === "/style.css") {
     const type = { "content-type": "text/css; charset=utf-8", "cache-control": "no-store" };

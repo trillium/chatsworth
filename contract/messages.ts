@@ -39,8 +39,11 @@ export type Packet = {
 /** What a brain is doing until its words come. */
 export type Phase = "line" | "loading" | "asked" | "reading" | "thinking" | "writing";
 
-/** "mate" is the first mate behind an app that holds the call, and is there only on such a call. */
-export type BrainId = "claude" | "local" | "tiny" | "mate" | "echo";
+/**
+ * "mate" is the first mate behind an app that holds the call, and is there only on such a call.
+ * "base" files what you say, by calling functions.
+ */
+export type BrainId = "claude" | "base" | "local" | "tiny" | "mate" | "echo";
 /** What answers: a brain, or in Deterministic nothing but the listed commands. */
 export type Answerer = BrainId | "strict";
 export type Brains = Record<BrainId, { name: string; models: string[]; marks?: boolean }>;

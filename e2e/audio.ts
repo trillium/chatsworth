@@ -25,6 +25,13 @@ const PHRASES: Record<string, string> = {
   tasks: "Read my tasks.",
   inside: "Tell me more.",
   list: "Back to the list.",
+  base: "Agent base.",
+  smart: "Agent smart search cat.",
+  context: "Agent smart context two.",
+  look: "Look in the log for a cat.",
+  commands: "Agent commands.",
+  search: "Agent search cat.",
+  topics: "Agent topics.",
 };
 
 const silence = (seconds: number) => Buffer.alloc(RATE * 2 * seconds);

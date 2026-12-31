@@ -1,5 +1,6 @@
 // One call: browser mic -> speech server -> command or brain -> speech server -> browser speaker.
 // Every hand-over is sent to the page as a "packet", which it draws as an icon.
+import { randomUUID } from "node:crypto";
 import WebSocket from "ws";
 import type {
   BrainId,
@@ -19,17 +20,23 @@ import type {
   Voices,
 } from "../../contract/messages.ts";
 import type { Tone } from "../../contract/tones.ts";
+import { type AgentCommand, agentFor } from "./agent.ts";
+import { BASE_INSTRUCTIONS } from "./base.ts";
 import { BRAINS, type Brain, BusyError, makeBrain, type State, type Watch } from "./brain.ts";
 import { makeClicks } from "./clicks.ts";
 import { almostCommand, closest } from "./closest.ts";
 import { COMMANDS, commandFor } from "./commands.ts";
 import { config } from "./config.ts";
+import { callFn, PLANNER } from "./functions.ts";
 import { loadBetween, watchLoad } from "./load.ts";
+import { type Called, type LogLine, logLine } from "./log.ts";
 import { watchMisses } from "./misses.ts";
 import { type NoteStart, noteFor, saveNote, takeBack } from "./notes.ts";
 import { makeParking } from "./parking.ts";
 import { BREAK, inParts } from "./parts.ts";
 import { picks } from "./picks.ts";
+import { plannerStart } from "./planner.ts";
+import { INBOX } from "./records.ts";
 import type { LocalSpeechServer } from "./speech/server.ts";
 import type { OpenSocket, VoiceEvents, VoiceSession } from "./speech/session.ts";
 import { openLocalVoice } from "./speech/voice.ts";
@@ -72,6 +79,8 @@ type Turn = {
   brainMs?: number;
   total?: number;
   tokens?: Tokens;
+  /** The functions the brain called on the way to its answer. */
+  calls?: Called[];
   /** You said "stop" before its answer came. */
   dropped?: boolean;
 };
@@ -124,6 +133,7 @@ type Left = {
   brain: Thinker;
   choice: Choice;
   asked: string;
+  instructions: string;
   turns: number;
   utterances: number;
   last?: Reply;
@@ -209,6 +219,8 @@ export function call(browser: WebSocket, speech: LocalSpeechServer, app?: App) {
   const asks = new Set<Turn>();
   let answers: { turn: Turn; parts: string[] }[] = [];
   let answerTimer: NodeJS.Timeout | undefined;
+  /** This call's name in the running log. */
+  const callId = randomUUID().slice(0, 8);
   /** The first mate is there only on a call that its app holds. */
   const canUse = (name: string): name is BrainId => isBrain(name) && (name !== "mate" || !!app);
   const send = (m: ToPage) => browser.readyState === 1 && browser.send(JSON.stringify(m));
@@ -442,17 +454,21 @@ export function call(browser: WebSocket, speech: LocalSpeechServer, app?: App) {
     else go(turn, i);
   }
 
-  function setBrain(next: Choice) {
+  // `planner` is what the planner starts with. It alone may look into the log, through its functions.
+  function setBrain(next: Choice, planner?: { context: string }) {
     brain?.close();
     queue.length = 0;
     answers = [];
     choice = next;
     marks = BRAINS[choice.brain].marks !== false;
     instructions = marks ? `${asked}\n\n${FORMAT}` : asked;
+    if (planner) instructions += `\n\n${planner.context}`;
+    if (choice.brain === "base") instructions = BASE_INSTRUCTIONS; // its work is the same in every call
     const ears = newEars();
     const made = makeBrain({
       ...choice,
       instructions,
+      functions: planner && PLANNER,
       watch: (e) => ears.watch(e),
       state: (s) => ears.state(s),
     });
@@ -465,6 +481,7 @@ export function call(browser: WebSocket, speech: LocalSpeechServer, app?: App) {
     const watch: Watch = (e) => {
       send({ t: "mind", n: turns, at: Date.now(), ...e });
       if (e.tokens && brain?.turn) brain.turn.tokens = e.tokens;
+      if (e.called && brain?.turn) brain.turn.calls = [...(brain.turn.calls ?? []), e.called];
     };
     // What the brain is really doing, for the page. Signs of life are passed on at most four times a second.
     const state: State = (s) => {
@@ -487,10 +504,9 @@ export function call(browser: WebSocket, speech: LocalSpeechServer, app?: App) {
       left.close();
       return false;
     }
-    ({ brain, choice, turns, utterances, last } = left);
+    ({ brain, choice, instructions, turns, utterances, last } = left);
     Object.assign(left.brain.ears, newEars());
     marks = BRAINS[choice.brain].marks !== false;
-    instructions = marks ? `${asked}\n\n${FORMAT}` : asked;
     return true;
   }
 
@@ -600,7 +616,7 @@ export function call(browser: WebSocket, speech: LocalSpeechServer, app?: App) {
   }
 
   // Reads out what a program gave, in parts like a reply. Nothing goes to a model.
-  function readOwn(turn: Turn, texts: string[], list: List, at = 0) {
+  function readOwn(turn: Turn, texts: string[], list?: List, at = 0) {
     const parts = texts.map((text): Part => ({ text, chunks: [], said: [] }));
     last = { turn, own: true, list, parts, at, order: [], until: 0, coming: false, brainMs: 0 };
     playPart(turn, at);
@@ -661,6 +677,49 @@ export function call(browser: WebSocket, speech: LocalSpeechServer, app?: App) {
     readOwn(turn, details(list.items[reply.at]), { ...list, inside: reply.at });
   }
 
+  // An "agent" command: another level listens from now on, or a function is called here and now.
+  function agent(turn: Turn, { id, number, words }: AgentCommand) {
+    const name = id.slice("agent ".length);
+    if (name === "strict") {
+      strict = true;
+      mode();
+      return tell(turn, "Commands only.");
+    }
+    if (name === "base") {
+      strict = false;
+      setBrain({ brain: "base" });
+      return tell(turn, "The base level is listening. It files what you say.");
+    }
+    if (words === "") return tell(turn, "Say it again with your words after it.");
+    const how = ({ smart: "new", "smart context": "context", "smart search": "search" } as const)[
+      name
+    ];
+    if (how) {
+      const { context, say } = plannerStart(how, { number, words });
+      strict = false;
+      setBrain({ brain: "claude", model: config.smart.model }, { context });
+      return tell(turn, say);
+    }
+    const [fn, args] =
+      name === "search"
+        ? ["search_log", { words }]
+        : name === "note"
+          ? ["record", { text: words, topic: INBOX }]
+          : name === "read"
+            ? ["read_topic", { topic: words }]
+            : ["topics", {}];
+    const { ok, text } = callFn(fn, args);
+    packet(turn, ok ? "looked" : "failed", {
+      title: `Called ${fn}`,
+      text,
+      raw: JSON.stringify(args),
+      facts: [["Sent to a model", "No"]],
+    });
+    const lines = text.split("\n");
+    if (lines.length > 1) readOwn(turn, lines);
+    else tell(turn, text);
+  }
+
   function obey(command: Command, turn: Turn) {
     packet(turn, "command", {
       title: `Command: ${command.say[0]}`,
@@ -671,6 +730,7 @@ export function call(browser: WebSocket, speech: LocalSpeechServer, app?: App) {
       ],
     });
     settle();
+    if (command.id.startsWith("agent ")) return agent(turn, command);
     if ("call" in command) return void runTalon(turn, command as TalonCommand);
     const tool = config.tools[Number(command.id.match(/^tool (\d+)$/)?.[1])];
     if (tool) return void runTool(turn, tool);
@@ -705,7 +765,7 @@ export function call(browser: WebSocket, speech: LocalSpeechServer, app?: App) {
     if (command.id === "help")
       return tell(
         turn,
-        `Start with suggestion, expectation, or unhappy to leave a note. You can also say go next, go previous, play all, repeat last, stop, how fast was that, switch to ${app ? "first mate" : "Claude"}, or end call.${yours}${talon.commands().length ? " Your Talon commands work too." : ""}`,
+        `Start with suggestion, expectation, or unhappy to leave a note. You can also say go next, go previous, play all, repeat last, stop, how fast was that, switch to ${app ? "first mate" : "Claude"}, or end call. Agent base, agent smart and agent commands change the level.${yours}${talon.commands().length ? " Your Talon commands work too." : ""}`,
       );
     if (command.id === "strict") {
       strict = true;
@@ -751,6 +811,10 @@ export function call(browser: WebSocket, speech: LocalSpeechServer, app?: App) {
       );
     if (command.id === "end") return end();
   }
+
+  // An answer goes into the running log, beside the words it answers.
+  const heardBack = (turn: Turn, text: string, by?: string) =>
+    logLine({ call: callId, u: turn.u, who: "voice", text, by, called: turn.calls });
 
   // From your last word to the first sound back.
   function total(turn: Turn, soundAt: number, who?: string) {
@@ -881,6 +945,7 @@ export function call(browser: WebSocket, speech: LocalSpeechServer, app?: App) {
         if (k?.perSecond)
           facts.push(["Writing speed", `${k.perSecond.toFixed(0)} tokens a second`]);
         if (k?.loadMs && k.loadMs > 500) facts.push(["Loading the model", s1(k.loadMs)]);
+        if (turn.calls) facts.push(["Functions called", turn.calls.map((c) => c.name).join(", ")]);
         packet(turn, "brain", {
           title: "Thinking",
           ms: turn.brainMs,
@@ -906,6 +971,7 @@ export function call(browser: WebSocket, speech: LocalSpeechServer, app?: App) {
             : [["Read out", "No, you had moved on"]],
         });
         send({ t: "reply", n, reply, first, whole: turn.brainMs, newer });
+        heardBack(turn, inParts(reply).join(" "), mine.label);
         loads(turn);
       } catch (error) {
         const busy = error instanceof BusyError;
@@ -990,6 +1056,7 @@ export function call(browser: WebSocket, speech: LocalSpeechServer, app?: App) {
       facts: aloud ? [["Parts", String(parts.length)]] : [["Read out", "No, you had moved on"]],
     });
     if (n) send({ t: "reply", n, reply: parts.join(" "), whole: turn.brainMs, newer: !aloud });
+    heardBack(turn, parts.join(" "), brain?.label);
     loads(turn);
     if (!aloud || !parts.length) return;
     answers.push({ turn, parts });
@@ -1107,15 +1174,16 @@ export function call(browser: WebSocket, speech: LocalSpeechServer, app?: App) {
   // Words that count: a command, a note, or something for the brain.
   function route(said: string, turn: Turn, submitted = false) {
     looking = undefined;
-    const match = commandFor(said) ?? talon.match(said); // the page's own words come first
+    const match = commandFor(said) ?? agentFor(said) ?? talon.match(said); // the page's own words come first
     void talon.refresh(30000); // so an edit to a .talon file is picked up
     const command = match?.needs && !last?.list ? undefined : match;
     const over = held;
     held = false;
-    const was = (became: string) => {
+    const was = (became: string, kind: LogLine["kind"] = "command") => {
       recent.push({ said, became });
       recent = recent.slice(-6);
       misses?.followed({ said, became }, became !== "not recognized");
+      logLine({ call: callId, u: turn.u, who: "you", text: said, kind });
     };
     if (command) {
       if (over) shush();
@@ -1130,7 +1198,7 @@ export function call(browser: WebSocket, speech: LocalSpeechServer, app?: App) {
         if (over) shush();
         tone("passed");
         takeNote(turn, found, said);
-        return was(`note: ${found.type}`);
+        return was(`note: ${found.type}`, "note");
       }
       if (noting) {
         if (over) shush();
@@ -1138,13 +1206,13 @@ export function call(browser: WebSocket, speech: LocalSpeechServer, app?: App) {
         noting.said.push(said);
         tone("passed");
         waitNote();
-        return was("more of the note");
+        return was("more of the note", "note");
       }
-      was("not recognized");
+      was("not recognized", "missed");
       misses?.add({ kind: "not a command", heard: said, closest: closest(said) }, turn.start);
       return missed(turn, said);
     }
-    was("sent to the brain");
+    was("sent to the brain", "talk");
     if (!submitted) tone("passed"); // a submitted draft has had its own tone
     if (almostCommand(said))
       misses?.add({ kind: "close to a command", heard: said, closest: closest(said) }, turn.start);
@@ -1193,6 +1261,7 @@ export function call(browser: WebSocket, speech: LocalSpeechServer, app?: App) {
         brain,
         choice,
         asked,
+        instructions,
         turns,
         utterances,
         last,

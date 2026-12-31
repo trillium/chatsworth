@@ -1,17 +1,23 @@
-// The "thinking" step. None of the brains can read files or do anything: words go in, words come out.
+// The "thinking" step. None of the brains can read files or run anything: words go in, words come out.
+// The base level and the planner can also call the functions in functions.ts, and nothing else.
 import { type ChildProcess, spawn } from "node:child_process";
 import { mkdirSync } from "node:fs";
 import { createInterface } from "node:readline";
 import { Readable } from "node:stream";
 import type { ReadableStream } from "node:stream/web";
 import type { BrainId, Brains, ChatMessage, Phase, Tokens } from "../../contract/messages.ts";
+import { BASE_INSTRUCTIONS, makeBase } from "./base.ts";
 import { config } from "./config.ts";
+import { DOOR, DOOR_FILE } from "./door.ts";
+import { BASE } from "./functions.ts";
+import type { Called } from "./log.ts";
 
 // Claude Code runs in this folder, which stays empty.
 mkdirSync(config.workspace, { recursive: true });
 
 export const BRAINS: Brains = {
   claude: { name: "Claude", models: config.claude.models },
+  base: { name: "Base (files what you say)", models: [], marks: false }, // its answers are a sentence long
   local: { name: "Local model", models: config.ollama.models },
   tiny: { name: "Tiny model", models: config.tiny.models, marks: false }, // too small to use the marks between parts
   mate: { name: "First mate", models: [] }, // asked through the app that holds the call, in call.ts
@@ -19,7 +25,14 @@ export const BRAINS: Brains = {
 };
 
 /** Tells the page each thing that goes into or comes out of the brain. */
-export type Watch = (seen: { title: string; text?: string; raw?: string; tokens?: Tokens }) => void;
+export type Watch = (seen: {
+  title: string;
+  text?: string;
+  raw?: string;
+  tokens?: Tokens;
+  /** A function the brain called. */
+  called?: Called;
+}) => void;
 /** Says what the brain is really doing; an empty one is only a sign of life. */
 export type State = (now: { phase?: Phase; detail?: string }) => void;
 type Delta = (piece: string) => void;
@@ -48,10 +61,18 @@ export function makeBrain(wanted: {
   brain: BrainId;
   model?: string;
   instructions: string;
+  /** The functions a Claude model may call, by name. */
+  functions?: string[];
   watch?: Watch;
   state?: State;
 }): Brain {
-  const { brain, model, instructions, watch = () => {}, state = () => {} } = wanted;
+  const { brain, model, instructions, functions, watch = () => {}, state = () => {} } = wanted;
+  if (brain === "base")
+    return makeBase({
+      watch,
+      state,
+      fallback: () => claude(config.base.fallback, BASE_INSTRUCTIONS, watch, state, BASE),
+    });
   if (brain === "mate")
     return {
       label: "Your first mate",
@@ -81,13 +102,20 @@ export function makeBrain(wanted: {
     });
   return brain === "local"
     ? local(model, instructions, watch, state)
-    : claude(model, instructions, watch, state);
+    : claude(model, instructions, watch, state, functions);
 }
+
+// What a function answered, which comes as words or as a list of pieces of them.
+const said = (content: unknown) =>
+  Array.isArray(content)
+    ? content.map((piece: { text?: string }) => piece.text ?? "").join("")
+    : String(content ?? "");
 
 const pick = (models: string[], wanted?: string) =>
   wanted && models.includes(wanted) ? wanted : (models[0] ?? "");
 
-// One Claude Code process per call: it keeps the conversation. No tools, no connectors, nothing saved.
+// One Claude Code process per call: it keeps the conversation. No tools and nothing saved. Its only connector is the
+// door to this page's functions, and only when it was given some to call.
 /** The parts read here of what Claude Code prints, one JSON object per line. */
 type ClaudeLine = {
   type?: string;
@@ -97,6 +125,17 @@ type ClaudeLine = {
   claude_code_version?: string;
   tools?: unknown[];
   mcp_servers?: unknown[];
+  message?: {
+    content?: {
+      type?: string;
+      id?: string;
+      name?: string;
+      input?: unknown;
+      tool_use_id?: string;
+      is_error?: boolean;
+      content?: unknown;
+    }[];
+  };
   event?: {
     type?: string;
     content_block?: { type?: string };
@@ -118,14 +157,30 @@ function claude(
   instructions: string,
   watch: Watch,
   state: State,
+  functions: string[] = [],
 ): Brain {
-  const m = pick(BRAINS.claude.models, model);
+  const m = pick([...BRAINS.claude.models, config.smart.model, config.base.fallback], model);
+  // The door runs beside Claude Code and writes to the same files as this page.
+  const door = {
+    command: process.execPath,
+    args: [DOOR_FILE, ...functions],
+    env: { CHATSWORTH_LOG: config.log, CHATSWORTH_RECORDS: config.records },
+  };
+  const calls = functions.length
+    ? [
+        "--mcp-config",
+        JSON.stringify({ mcpServers: { [DOOR]: door } }),
+        "--allowedTools",
+        functions.map((name) => `mcp__${DOOR}__${name}`).join(","),
+      ]
+    : [];
   const args = [
     "-p",
     "--safe-mode",
     "--tools",
     "",
     "--strict-mcp-config",
+    ...calls,
     "--setting-sources",
     "",
     "--no-session-persistence",
@@ -162,6 +217,7 @@ function claude(
     | undefined;
   let problem = "";
   const history: ChatMessage[] = []; // what Claude Code is keeping, mirrored so the page can show it
+  const asked = new Map<string, { name: string; args: unknown }>(); // function calls that have no answer yet
   const fail = (why: string) => {
     waiting?.reject(new Error(why));
     waiting = undefined;
@@ -216,6 +272,24 @@ function claude(
       thought = "";
       state({ phase: "writing", detail: "Words are coming out." });
       watch({ title: "Writing the reply" });
+    }
+    if (starts === "tool_use")
+      state({ phase: "writing", detail: "It is calling a function of this page." });
+    for (const block of d.message?.content ?? []) {
+      if (d.type === "assistant" && block.type === "tool_use" && block.id)
+        asked.set(block.id, {
+          name: String(block.name).replace(`mcp__${DOOR}__`, ""),
+          args: block.input,
+        });
+      const id = d.type === "user" && block.type === "tool_result" ? block.tool_use_id : undefined;
+      const call = asked.get(id ?? "");
+      if (!id || !call) continue;
+      asked.delete(id);
+      watch({
+        title: `It called ${call.name}`,
+        text: `${JSON.stringify(call.args)}\n\n${said(block.content)}`,
+        called: { ...call, ok: !block.is_error },
+      });
     }
     if (d.type === "result") {
       const u = d.usage ?? {};

@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Pick who thinks: Claude, a local model, a tiny model, an echo, or nothing.
+Pick who thinks: Claude, the base level, a local model, a tiny model, an echo, or nothing.
 
 ## Behavior
 

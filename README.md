@@ -46,6 +46,7 @@ app can do, one file an ability, is in [.capabilities](.capabilities/README.md).
 | Brain         | What it needs                                                                                              |
 | ------------- | ---------------------------------------------------------------------------------------------------------- |
 | Claude        | [Claude Code](https://claude.com/claude-code), signed in. It gets no tools, and an empty folder to run in. |
+| Base          | [Ollama](https://ollama.com) and a model that can call functions, with Claude to take over: see Levels     |
 | Local model   | [Ollama](https://ollama.com) and a model from your settings                                                |
 | Tiny model    | The same, here or on a second computer that `tiny.ssh` names                                               |
 | Deterministic | Nothing. Only the listed commands act.                                                                     |
@@ -65,6 +66,26 @@ your words are taken, and two of the same note when there is more of the reply t
 
 What you say over the voice counts. It is taken for the voice heard back only if it began while the voice could be heard,
 repeats its words in order, and is no command.
+
+## Levels
+
+Three ways of listening, changed by voice alone. The words are matched against rules, as Talon matches a command, so no
+model decides which one listens.
+
+- **"Agent base"** files what you say. A model hears each thing and files it under a topic, by calling a function. The
+  local model that `base` names in the settings is asked first. When it can't make the calls, a Claude model takes over
+  and says so. "What do I have?" reads the topics back.
+- **"Agent commands"** is Deterministic: no model hears you.
+- **"Agent smart"** is the planner, a stronger Claude model that starts with an empty chat. "Agent smart context five"
+  hands it the last five turns, and "agent smart search cow" the places where a cow came up. Once it listens, it can
+  also look into the log itself when you ask it to go back. `smart` in the settings names its model.
+
+Everything said in a call is kept in `data/log.jsonl`, and what the base level files in `data/records.jsonl`. Both stay
+on your computer. With no model at all, "agent search cow" reads out what the log has, "agent topics" and "agent read
+garden" read what was filed, and "agent note" files your words in the inbox.
+
+A model at these levels can call the functions in `backend/bun/functions.ts` and nothing else. The base level files and
+reads back; the planner only reads.
 
 ## With clicks
 
@@ -144,6 +165,7 @@ the call wherever it is open. See [docs/outside-calls.md](docs/outside-calls.md)
 
 `pnpm test` runs the unit tests. `pnpm test:calls` holds whole calls over a socket, and `pnpm test:page` drives the page in a headless browser. The last two make
 their own speech with the page's voice. The calls named `parts`, `back` and `strict` use Claude, and `tiny` uses the tiny model.
+`levels` has stand-ins for its models.
 
 ## Working on it
 

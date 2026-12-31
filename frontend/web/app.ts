@@ -94,6 +94,7 @@ const VOICES: Record<string, string> = {
 };
 const WHERE: Record<string, string> = {
   claude: "Claude, by way of Claude Code on the server.",
+  base: "A local model that files what you say. Claude takes over when it can't.",
   local: "A local model on the server.",
   tiny: "A tiny model. Quick, but often wrong.",
   mate: "Your first mate, in a call that an app holds. This page's own calls ask Claude.",
