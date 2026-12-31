@@ -10,7 +10,7 @@
     "format": "biome check --write .",
     "start:map": "bun --preload ./backend/bun/codemap/start.ts backend/bun/main.ts",
     "test:calls": "bun e2e/calls.ts",
-    "test:page": "bun e2e/page.ts",
+    "test:page": "bun e2e/page.ts && bun e2e/canvas.ts",
     "type-check": "tsc --noEmit",
     "test": "bun test ./backend ./test",
     "prepare": "husky",
@@ -19,6 +19,7 @@
     "check:enforcement": "bun scripts/check-enforcement.mjs"
   },
   "dependencies": {
+    "mermaid": "11.17.2",
     "tailwindcss": "^4.1.0",
     "typescript": "^5.9.3",
     "ws": "^8.18.0"

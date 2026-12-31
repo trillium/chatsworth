@@ -6,6 +6,7 @@ import type {
   Command,
   NoteList,
   Picks,
+  Show,
   ToPage,
   ToServer,
 } from "../../contract/messages.ts";
@@ -330,6 +331,18 @@ for (const b of tabs) {
 }
 tab(recall("tab", "flow"));
 
+// A spoken "next slide" or "show sounds". A frontend that draws the page in its own way takes the event for itself.
+function show(where: Show) {
+  const how = { detail: where, cancelable: true };
+  if (!document.dispatchEvent(new CustomEvent("show", how))) return;
+  const seen = [...tabs].filter((b) => b.offsetParent);
+  const by = { next: 1, previous: -1 }[where as string];
+  const now = seen.findIndex((b) => b.dataset.tab === document.body.dataset.tab);
+  if (by) return tab(seen[(now + by + seen.length) % seen.length]?.dataset.tab);
+  const name = where === "steps" ? "flow" : where;
+  if (seen.some((b) => b.dataset.tab === name)) tab(name);
+}
+
 let awake: WakeLockSentinel | undefined; // keeps the phone's screen on during a call
 const stayAwake = async () => {
   try {
@@ -398,6 +411,7 @@ function receive(m: ToPage & { ago?: number }) {
     showSampling(m);
     void listenRaw(m.on);
   }
+  if (m.t === "show" && m.ago === undefined) show(m.where);
   if (m.t === "packet") {
     packet(m);
     if (m.stage === "failed") turnLost();

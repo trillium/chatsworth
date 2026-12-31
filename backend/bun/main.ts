@@ -17,6 +17,7 @@ import { answer, watch } from "./outside.ts";
 import { share } from "./picks.ts";
 import { answerSamples } from "./samples/http.ts";
 import { SAMPLES } from "./samples/words.ts";
+import { pagesOf } from "./served.ts";
 import { localSpeechServer } from "./speech/server.ts";
 import { style } from "./styles.ts";
 import { talon } from "./talon.ts";
@@ -32,12 +33,7 @@ const TYPES: Record<string, string> = {
   png: "image/png",
   svg: "image/svg+xml",
 };
-// The chosen frontend lists its own files in served.json. "/" is its index.html.
-const served: string[] = JSON.parse(readFileSync(join(config.frontend, "served.json"), "utf8"));
-const PAGES = new Map([
-  ["/", "index.html"],
-  ...served.map((file) => [new URL(file, "http://page/").pathname, file] as const),
-]);
+const PAGES = pagesOf(config.frontend);
 globalThis.codemap?.use(config.frontend);
 
 const CLICKS: ClickSetup = {
@@ -81,7 +77,9 @@ function handle(request: IncomingMessage, response: ServerResponse) {
   const file = PAGES.get(path);
   if (!file) return response.writeHead(404).end("Not found");
   const type = TYPES[extname(file).slice(1)] ?? "application/octet-stream";
-  response.writeHead(200, { "content-type": type, "cache-control": "no-store" });
+  // An installed package is large and changes only with an update, so a browser may keep it for a day.
+  const keep = path.startsWith("/node_modules/") ? "max-age=86400" : "no-store";
+  response.writeHead(200, { "content-type": type, "cache-control": keep });
   const source = readFileSync(join(config.frontend, file));
   const counted = globalThis.codemap?.page(file, String(source));
   response.end(counted ?? (file.endsWith(".ts") ? browserCode(String(source)) : source));

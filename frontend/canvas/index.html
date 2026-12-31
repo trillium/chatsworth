@@ -1,0 +1,214 @@
+<!doctype html>
+<!-- Chatsworth as one canvas: twelve slides, each as large as the screen, and the controls below them for your thumbs. The scripts of frontend/web fill it in. -->
+<html lang="en">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Chatsworth</title>
+<link rel="manifest" href="/app.webmanifest"><link rel="apple-touch-icon" href="/icon-180.png"><link rel="icon" href="/icon-192.png">
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Chatsworth"><meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="theme-color" content="#c8102e">
+<link rel="stylesheet" href="/style.css">
+<body data-tab="flow" data-level="view">
+<main id="deck" tabindex="-1">
+<div id="world">
+<h2 class="sec" data-of="flow">Flow</h2>
+<h2 class="sec" data-of="sounds">Sounds</h2>
+<h2 class="sec" data-of="voice">Voice</h2>
+<h2 class="sec" data-of="mind">Brain</h2>
+<h2 class="sec" data-of="files">Files</h2>
+<h2 class="sec" data-of="setup">Setup</h2>
+<section class="view" id="v-now" data-of="flow" aria-label="The reply">
+<header class="band"><b class="topic">The reply</b><span class="count"></span></header>
+<div class="body"><div class="whole">
+<h3 class="headline"></h3>
+<div id="flow"></div>
+<section id="clicks" data-state="idle" aria-label="Your words">
+<p class="my-0 flex flex-wrap items-center gap-x-2"><span id="c-icon" class="inline-flex"></span><b id="c-state" class="text-xl">Your words</b> <span id="c-hint" class="text-dim"></span></p>
+<textarea id="c-draft" aria-label="Your words" readonly placeholder="Your words show here before anything is sent."></textarea>
+<p class="small my-0" id="c-noise" hidden></p>
+</section>
+</div></div>
+</section>
+<section class="view" id="v-steps" data-of="flow" aria-label="The steps of this reply">
+<header class="band"><b class="topic">The steps of this reply</b><span class="count"></span></header>
+<div class="body"><div class="whole">
+<div id="graph"></div>
+<p id="graph-none" class="headline">The steps of a reply show here.</p>
+</div></div>
+</section>
+<section class="view" id="v-earlier" data-of="flow" aria-label="Earlier replies">
+<header class="band"><b class="topic">Earlier</b><span class="count"></span></header>
+<div class="body"><div class="pages">
+<h3 class="headline"></h3>
+<div id="earlier"></div>
+</div></div>
+</section>
+<section class="view" id="v-compare" data-of="flow" aria-label="Brains compared">
+<header class="band"><b class="topic">Brains compared</b><span class="count"></span></header>
+<div class="body"><div class="pages">
+<h3 class="headline"></h3>
+<div id="compare-box" hidden>
+<table><thead><tr><th>Brain</th><th>You waited</th><th>Thinking</th><th>Graphics</th><th>Turns</th></tr></thead><tbody id="compare"></tbody></table>
+<p class="small">Middle values. "You waited" runs from your last word to the first sound back. Graphics covers everything running on the server, not only this page. <button type="button" id="forget" class="link">Clear these numbers</button></p>
+</div>
+<h2>The server now</h2>
+<div class="load">
+<div class="[&_.icon]:text-dim flex min-w-0 flex-wrap items-center gap-x-1.5 text-[13.5px] [&_.icon_svg]:size-[18px]" id="l-cpu"><span>Processor</span><b class="ml-auto tabular-nums">–</b><u class="bg-line mt-1 h-1 basis-full overflow-hidden rounded-xs"><i class="bg-hi block h-full w-0 transition-[width] duration-400 motion-reduce:transition-none"></i></u></div>
+<div class="[&_.icon]:text-dim flex min-w-0 flex-wrap items-center gap-x-1.5 text-[13.5px] [&_.icon_svg]:size-[18px]" id="l-gpu"><span>Graphics</span><b class="ml-auto tabular-nums">–</b><u class="bg-line mt-1 h-1 basis-full overflow-hidden rounded-xs"><i class="bg-hi block h-full w-0 transition-[width] duration-400 motion-reduce:transition-none"></i></u></div>
+<div class="[&_.icon]:text-dim flex min-w-0 flex-wrap items-center gap-x-1.5 text-[13.5px] [&_.icon_svg]:size-[18px]" id="l-mem"><span>Memory</span><b class="ml-auto tabular-nums">–</b><u class="bg-line mt-1 h-1 basis-full overflow-hidden rounded-xs"><i class="bg-hi block h-full w-0 transition-[width] duration-400 motion-reduce:transition-none"></i></u></div>
+<p class="small col-span-full mt-1 mb-0" id="l-tools">The server's load shows here during a call.</p>
+</div>
+</div></div>
+</section>
+<section class="view" id="v-sounds" data-of="sounds" aria-label="Your sounds">
+<header class="band"><b class="topic">Your sounds</b><span class="count"></span></header>
+<div class="body"><div class="pages">
+<h3 class="headline"></h3>
+<p class="small">Pick “With clicks” under Listen before you start a call. Your words then count only between Start and Stop, and wait as a draft until you submit them. Say “scratch that” on its own to drop what you said last. Hands-free, your sounds still move between the parts of a reply.</p>
+<p class="small" id="s-none">The buttons do it all. To do it with sounds from your mouth, name a click detector in the settings.</p>
+<div id="s-with" hidden>
+<p class="small">A sound lights up green when it counts, and orange when it was almost loud or clear enough.</p>
+<div id="s-rows"></div>
+<p class="bar"><label>Boost for sounds <select id="boost"><option>1</option><option>2</option><option>4</option><option>8</option></select></label></p>
+<p class="small">The microphone stays on, without its filters, so that it can hear them. Raise the boost if yours show as “almost”: it changes only what the detector hears.</p>
+<h2>Just heard</h2>
+<ol id="s-trail" class="[&>li]:border-line [&>li]:border-b [&>li]:py-1.5" data-empty="1"><li class="small">Nothing in this visit yet.</li></ol>
+</div>
+<h2>Sound samples</h2>
+<p class="small">The voice asks for one thing at a time, such as a sound back to back or just the room, and records ten seconds of it. Listen to how each round came through, and drop the bad ones. When there is enough, the rest can train a model that knows your sounds. In a call, say “take samples”, “sample the pop sound” or “stop sampling”.</p>
+<p class="bar"><button type="button" id="sm-start" class="border-hi bg-hi text-paper font-semibold">Take samples</button><button type="button" id="sm-train" disabled>Train a model</button></p>
+<p class="small" id="sm-waits"></p>
+<div id="sm-training"></div>
+<ul id="sm-needs" class="my-3 list-none p-0"></ul>
+<h2>Rounds, newest first</h2>
+<div id="sm-list"></div>
+</div></div>
+</section>
+<section class="view" id="v-missed" data-of="sounds" aria-label="What it did not understand">
+<header class="band"><b class="topic">What it did not understand</b><span class="count"></span></header>
+<div class="body"><div class="pages">
+<h3 class="headline"></h3>
+<p class="small" id="s-not-kept">Not kept. To keep the words and sounds that did nothing, with a clip of each, turn on keepMisses in the settings.</p>
+<p class="small" id="s-kept" hidden>Words that matched no command, and sounds that were almost clear enough. Each is saved on the server with its sound and with what you did next.</p>
+<div id="s-misses"></div>
+</div></div>
+</section>
+<section class="view" id="v-voice" data-of="voice" aria-label="What was said">
+<header class="band"><b class="topic">What was said, newest first</b><span class="count"></span></header>
+<div class="body"><div class="pages">
+<h3 class="headline"></h3>
+<div id="log"><p class="small">Nothing yet.</p></div>
+</div></div>
+</section>
+<section class="view" id="v-mind" data-of="mind" aria-label="Inside the brain">
+<header class="band"><b class="topic">Inside the brain, newest first</b><span class="count"></span></header>
+<div class="body"><div class="pages">
+<h3 class="headline"></h3>
+<div id="mind"><p class="small">Nothing yet.</p></div>
+<p class="small">What goes into and comes out of the brain. With Claude, that is one chat for the whole call. Claude usually keeps the words of its thinking hidden, so you may see only how much it thought.</p>
+</div></div>
+</section>
+<section class="view" id="side-files" data-of="files" aria-label="Files that just ran">
+<header class="band"><b class="topic">Files that just ran</b><span class="count"></span></header>
+<div class="body"><div class="pages">
+<h3 class="headline"></h3>
+<p id="f-say">Reading the folder on the server…</p>
+<div id="f-body" hidden>
+<ul id="f-legend"></ul>
+<p class="small"><span id="f-since"></span> <button type="button" id="f-clear" class="link">Clear</button></p>
+<h2>Just ran, newest first</h2>
+<ol id="f-trail"></ol>
+<button type="button" id="f-long" class="link" hidden></button>
+<p class="small" id="f-steady"></p>
+<h2>The folder on the server</h2>
+<p class="small">Each small square is one function. It fills in when that function runs.</p>
+<div id="f-tree"></div>
+<h2>Programs it can't see inside</h2>
+<p class="small" id="f-programs-none">None started yet.</p>
+<div id="f-programs"></div>
+</div>
+</div></div>
+</section>
+<section class="view" id="v-commands" data-of="setup" aria-label="Commands you can say">
+<header class="band"><b class="topic">Commands you can say</b><span class="count"></span></header>
+<div class="body"><div class="pages">
+<h3 class="headline"></h3>
+<p class="small">Said on their own, these run the same way every time. The page matches the words itself, so they never reach the brain or join its chat. Pick Commands under who answers, or say “commands only”, and nothing else does anything: other words just get a tone.</p>
+<dl id="commands"></dl>
+<h2>Notes you can leave</h2>
+<p class="small">With Commands picked, start with one of these and keep talking. A pause of two and a half seconds ends the note. Each is saved as JSON on the server, with what was said just before it, for whoever works on the page.</p>
+<dl id="note-kinds"></dl>
+<div id="notes"></div>
+</div></div>
+</section>
+<section class="view" id="v-voices" data-of="setup" aria-label="Replies, voices and coming back">
+<header class="band"><b class="topic">Replies, voices and coming back</b><span class="count"></span></header>
+<div class="body"><div class="pages">
+<h3 class="headline"></h3>
+<h2>Replies</h2>
+<p><label class="flex items-center gap-2.5"><input type="checkbox" id="steps-on" class="size-5"> Show the steps on every reply</label></p>
+<h2>Voices</h2>
+<p class="small">One voice for what a brain wrote, another for what the page says by itself. Changes start with the next call.</p>
+<p class="bar"><label>Conversational <select id="voice-talk"></select></label><label>Deterministic <select id="voice-rule"></select></label></p>
+<h2>When you come back</h2>
+<p><label class="flex items-center gap-2.5"><input type="checkbox" id="carry" checked class="size-5"> Carry on a call you left, within the hour</label></p>
+<p class="small" id="mic-says"></p>
+<p class="small">Your picks are kept on the server, the same on every device. This browser keeps the open tab, a draft, what was said and how the page reacts. <button type="button" id="forget-all" class="link">Forget it all</button></p>
+<h2>Make the page react</h2>
+<p class="small">Choose what changes how the page looks when something happens, like a purple flash for a sound you make.</p>
+<div id="effects"></div>
+<button type="button" id="effects-add">Add one</button>
+</div></div>
+</section>
+<section class="view" id="v-brain" data-of="setup" aria-label="Instructions the brain gets">
+<header class="band"><b class="topic">Instructions the brain gets</b><span class="count"></span></header>
+<div class="body"><div class="pages">
+<h3 class="headline"></h3>
+<p class="small">Change them, then start a new call. The page adds one more rule: put %#%# between the parts of a reply, so the voice can stop after each one and wait for “go next”.</p>
+<textarea id="instructions" rows="5">You are on a voice call. Your reply is read aloud exactly as written, so answer in short spoken sentences, with no lists, links or markup. You have no tools and cannot see the person's files; say so if asked.</textarea>
+<h2>Calls that another app holds</h2>
+<p class="small">An app can hold a call with its own microphone and speaker and leave the rest to this page. The page then joins that call by itself, on any device it is open on. Such a call begins with your picks: who answers and its model, how you are heard, the boost for sounds, the voices and the instructions.</p>
+<h2>Where each step happens</h2>
+<ol class="[&>li]:border-line [&>li.on]:border-hi my-4 [&_b]:block [&>li]:border-l-3 [&>li]:px-3 [&>li]:py-1 [&>li]:text-sm">
+<li id="p-mic"><b>Your mic</b>This device. Sound goes to the server over your network.</li>
+<li id="p-stt"><b>Speech to text</b>Parakeet, on the server.</li>
+<li id="p-brain"><b>Thinking</b><span id="where">Claude</span></li>
+<li id="p-tts"><b>Text to speech</b>Supertonic, on the server.</li>
+<li id="p-spk"><b>Your speaker</b>This device.</li>
+</ol>
+<p class="small">The voice is Supertonic 3, under the BigScience Open RAIL-M licence, which bars, among other things, medical advice and imitating a person without consent. Starting a call uses it on those terms. Icons by Lucide, ISC License.</p>
+<h2>Where your words go</h2>
+<ul>
+<li><b>To a model:</b> with Claude picked, the text of what you say goes to Anthropic on your Claude login and counts toward your usage. The audio never leaves your own computers. With a local model or Echo, neither do the words. Your first mate gets the text by way of the app that holds the call, and that app says where it goes from there.</li>
+<li><b>Added by Claude Code:</b> besides what is shown per turn, it adds a few lines of its own (today's date, the computer and folder it runs in, your account email). This page cannot show those word for word.</li>
+<li><b>Saved:</b> the notes you leave, your picks, the names of the clicks that were heard, the rounds of sound samples you asked for and, if the settings ask for it, what was not understood with its sound. Training sends the rounds you kept to the trainer in your settings, and nowhere else. The server writes no other audio or words to disk. This browser keeps the page as you left it, with what was said, until you start a new call or press “Forget it all”.</li>
+</ul>
+</div></div>
+</section>
+</div>
+</main>
+<footer id="dock">
+<meter id="level" min="0" max="0.3" value="0" title="What your mic hears"></meter>
+<section id="sampling" aria-label="Sound samples" hidden>
+<div class="flex items-center justify-between gap-3"><b id="sampling-state" class="text-xl" aria-live="polite"></b><button type="button" id="sampling-stop">Stop</button></div>
+<p id="sampling-text" class="my-2 text-[17px]"></p>
+<div class="bg-line h-2 overflow-hidden rounded-full"><i id="sampling-bar" class="bg-good block h-full"></i></div>
+</section>
+<p id="says"><span id="status">Not in a call.</span></p>
+<div class="row" id="c-buttons" hidden><button type="button" id="c-start">Start</button><button type="button" id="c-stop">Stop</button><button type="button" id="c-submit">Submit</button><button type="button" id="c-clear">Clear</button></div>
+<div class="row"><button type="button" class="square" id="back" aria-label="Previous slide"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg></button><button type="button" id="who" aria-expanded="false" aria-controls="tray" title="Who answers, and how you are heard"><span></span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m18 15-6-6-6 6"/></svg></button><button type="button" id="go">Start call</button><button type="button" class="square" id="zoom" aria-label="Zoom out"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35M8 11h6"/><path class="plus" d="M11 8v6"/></svg></button><button type="button" class="square" id="on" aria-label="Next slide"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"/></svg></button></div>
+<nav class="tabs"><button type="button" data-tab="flow">Flow</button><button type="button" data-tab="sounds">Sounds</button><button type="button" data-tab="voice">Voice</button><button type="button" data-tab="mind">Brain</button><button type="button" data-tab="files">Files</button><button type="button" data-tab="setup">Setup</button></nav>
+</footer>
+<section id="tray" aria-label="Who answers, and how you are heard" hidden>
+<label>Who answers <select id="brain"><option value="claude">Claude</option><option value="base">Base</option><option value="mate">First mate</option><option value="local">Local model</option><option value="tiny">Tiny model</option><option value="strict">Deterministic</option><option value="echo">Echo (no model)</option></select></label><div class="picks" data-for="brain" role="group" aria-label="Who answers"></div>
+<label>Model <select id="model"></select></label><div class="picks" data-for="model" role="group" aria-label="Model"></div>
+<label>Listen <select id="listen"><option value="open">Hands-free</option><option value="clicks">With clicks</option></select></label><div class="picks" data-for="listen" role="group" aria-label="Listen"></div>
+<div hidden><button type="button" id="to-strict">Commands</button><button type="button" id="to-brain">Claude</button></div>
+<button type="button" id="tray-done">Done</button>
+</section>
+<dialog id="sheet"><div class="flex items-center justify-between gap-2.5"><h2 id="sheet-title" class="[&_.icon]:text-hi my-0 flex items-center gap-2.5"></h2><button type="button" id="sheet-close" class="flex min-w-11 items-center justify-center p-2" aria-label="Close"></button></div><div id="sheet-body"></div></dialog>
+<dialog id="file-sheet"><div class="flex items-center justify-between gap-2.5"><h2 id="file-title" class="my-0 flex items-center gap-2.5"></h2><button type="button" id="file-close" class="flex min-w-11 items-center justify-center p-2" aria-label="Close"></button></div><div id="file-body"></div></dialog>
+<script type="module" src="/app.ts"></script>
+<script type="module" src="/canvas.ts"></script>
+</body>
+</html>

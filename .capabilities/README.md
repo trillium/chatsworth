@@ -32,6 +32,7 @@ A `feat` commit must add or change a file here, and `test/capabilities.test.ts` 
 - [Keep what it did not understand](keep-what-was-missed.md)
 - [Come back where you left off](come-back.md)
 - [See each step of a call](see-what-happens.md)
+- [One screen at a time, on a canvas](one-screen-canvas.md)
 - [Make the page react](page-reactions.md)
 - [Install it as an app](installed-page.md)
 - [Watch the code run](code-map.md)

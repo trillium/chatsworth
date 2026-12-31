@@ -1,5 +1,5 @@
 // Spoken commands. Matched word for word here, before any model sees them, so the same words always do the same thing.
-import type { Command } from "../../contract/messages.ts";
+import type { Command, Show } from "../../contract/messages.ts";
 import { config } from "./config.ts";
 
 const OURS: Command[] = [
@@ -82,6 +82,26 @@ const OURS: Command[] = [
   },
   { id: "end", say: ["end call", "end the call", "hang up"], does: "Ends the call." },
 ];
+/** Moves around the page. The page does it, wherever it is open on this call. */
+const SHOW: Record<Show, { say: string[]; does: string }> = {
+  next: { say: ["next slide", "slide forward"], does: "Goes to the next slide." },
+  previous: { say: ["previous slide", "slide back"], does: "Goes to the slide before." },
+  out: { say: ["zoom out", "show everything"], does: "Shows every slide at once, on the canvas." },
+  in: { say: ["zoom in"], does: "Goes back into the slide you were at, on the canvas." },
+  flow: { say: ["show flow", "show the reply"], does: "Shows the reply." },
+  steps: {
+    say: ["show steps", "show the steps"],
+    does: "Shows the steps of the reply as a graph.",
+  },
+  sounds: { say: ["show sounds"], does: "Shows Sounds." },
+  voice: { say: ["show voice"], does: "Shows Voice." },
+  mind: { say: ["show brain", "show the brain"], does: "Shows Brain." },
+  files: { say: ["show files"], does: "Shows Files." },
+  setup: { say: ["show setup", "show settings"], does: "Shows Setup." },
+};
+const SHOWS = Object.entries(SHOW).map(([id, c]): Command => ({ id: `show ${id}`, ...c }));
+/** Where one of these commands goes. */
+export const showFor = (id: string) => (id.startsWith("show ") ? (id.slice(5) as Show) : undefined);
 // For a list that one of your programs gave.
 const LISTS: Command[] = [
   {
@@ -104,7 +124,7 @@ const withYours = (command: Command): Command => ({
 });
 const hasList = config.tools.some((tool) => tool.reads === "list");
 export const COMMANDS: Command[] = [
-  ...[...OURS, ...(hasList ? LISTS : [])].map(withYours),
+  ...[...OURS, ...SHOWS, ...(hasList ? LISTS : [])].map(withYours),
   ...YOURS,
 ];
 /** Words as commands are compared: lower case, no marks, no "please". */
