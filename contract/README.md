@@ -47,3 +47,8 @@ start command to `BACKENDS` in `e2e/server.ts`, and `CHATSWORTH_BACKEND=<name> p
 ## A new frontend
 
 Put it in `frontend/<name>/` with an `index.html` and a `served.json` that lists its other files.
+
+It can use the files of another frontend: list them as `../web/app.ts`, and they are served as `/app.ts`, where they find
+each other as before. The page then has to hold every element they ask for by its id, which `test/frontends.test.ts`
+checks. When you say where to go ("next slide"), `app.ts` sends a `show` event to the document, with a `Show` as its
+detail. A page that moves in its own way cancels that event.

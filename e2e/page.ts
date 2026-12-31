@@ -1,53 +1,10 @@
 // The page in a headless browser, whose microphone plays the test speech. Pictures go to e2e/shots.
 // bun e2e/page.ts [flow] [strict] [notes] [buttons] [sounds] [joined] [back] [map] [samples]
 import assert from "node:assert/strict";
-import { fileURLToPath } from "node:url";
-import { chromium, type ViewportSize } from "playwright";
-import { makeAudio, wavOf } from "./audio.ts";
+import { open, PHONE, run, shot, type Tests, WIDE } from "./browser.ts";
 import { holdCall } from "./outside.ts";
-import { type Server, startServer } from "./server.ts";
 
-declare global {
-  var tones: number;
-}
-
-const shot = (name: string) => fileURLToPath(new URL(`./shots/${name}.png`, import.meta.url));
-const PHONE = { width: 390, height: 844 };
-const WIDE = { width: 1200, height: 900 };
-
-type Colors = "light" | "dark";
-async function open(
-  url: string,
-  mic: string,
-  viewport: ViewportSize,
-  colorScheme: Colors = "light",
-) {
-  const browser = await chromium.launch({
-    args: [
-      "--use-fake-ui-for-media-stream",
-      "--use-fake-device-for-media-stream",
-      `--use-file-for-fake-audio-capture=${wavOf(`mic-${mic}`)}%noloop`,
-      "--autoplay-policy=no-user-gesture-required",
-    ],
-  });
-  const page = await browser.newPage({ viewport, colorScheme });
-  page.setDefaultTimeout(40000);
-  const errors: string[] = [];
-  page.on("pageerror", (error) => errors.push(error.message));
-  page.on("console", (message) => {
-    if (message.type() === "error") errors.push(message.text());
-  });
-  await page.goto(url);
-  const close = async () => {
-    assert.deepEqual(errors, []);
-    const wide = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
-    assert.equal(wide, 0, "the page is wider than the screen");
-    await browser.close();
-  };
-  return { page, close };
-}
-
-const TESTS: Record<string, (server: Server) => Promise<void>> = {
+const TESTS: Tests = {
   async flow({ url }) {
     for (const [name, viewport, colors] of [
       ["phone", PHONE, "light"],
@@ -199,6 +156,9 @@ const TESTS: Record<string, (server: Server) => Promise<void>> = {
     await page.click("#to-brain");
     await page.waitForSelector("#to-brain[aria-pressed=true]");
     assert.equal(await page.inputValue("#brain"), "mate");
+    // Spoken words open a tab, as the canvas's ability file asks of both pages.
+    call.say("sounds");
+    await page.waitForSelector("body[data-tab=sounds]");
     await page.click("button[data-tab=setup]");
     await page.screenshot({ path: shot("phone-joined-setup") });
     assert.equal(await page.evaluate(() => globalThis.tones), 0);
@@ -320,9 +280,12 @@ const TESTS: Record<string, (server: Server) => Promise<void>> = {
   },
   async map({ url }) {
     const { page, close } = await open(url, "question", PHONE, "dark");
-    const row = (file: string) => page.locator(`.f-row:not(.f-folder):has-text("${file}")`);
+    const row = (file: string) =>
+      page.locator(`.f-row:not(.f-folder):has(.f-name:text-is("${file}"))`);
     const used = (file: string) =>
-      page.waitForSelector(`.f-row:not(.f-folder):not(.s-none):not(.s-loaded):has-text("${file}")`);
+      page.waitForSelector(
+        `.f-row:not(.f-folder):not(.s-none):not(.s-loaded):has(.f-name:text-is("${file}"))`,
+      );
     await page.click("button[data-tab=files]");
     await page.waitForSelector("#f-tree .f-row");
     await page.selectOption("#brain", "echo");
@@ -344,19 +307,4 @@ const TESTS: Record<string, (server: Server) => Promise<void>> = {
   },
 };
 
-await makeAudio();
-let failed = 0;
-for (const name of process.argv[2] ? process.argv.slice(2) : Object.keys(TESTS)) {
-  const server = await startServer({ map: name === "map", detector: name === "sounds" });
-  try {
-    await TESTS[name](server);
-    console.log(`ok      ${name}`);
-  } catch (error) {
-    failed++;
-    console.log(`failed  ${name}: ${error instanceof Error ? error.message : error}`);
-  }
-  server.stop();
-  if (server.child.exitCode === null && !server.child.signalCode)
-    await new Promise((resolve) => server.child.once("exit", resolve));
-}
-process.exit(failed ? 1 : 0);
+await run(TESTS, (name) => ({ map: name === "map", detector: name === "sounds" }));

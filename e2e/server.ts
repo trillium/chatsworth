@@ -49,6 +49,7 @@ export async function startServer({
   map = false,
   detector = false,
   port = PORT,
+  frontend = "web",
   models = undefined as Models | undefined,
   trainer = "",
 } = {}) {
@@ -66,6 +67,7 @@ export async function startServer({
       ...process.env,
       CHATSWORTH_CONFIG: standIns(folder, detector, trainer, models),
       CHATSWORTH_PORT: port,
+      CHATSWORTH_FRONTEND: frontend,
       CHATSWORTH_NOTES: notes,
       CHATSWORTH_PICKS: join(folder, "picks.json"),
       CHATSWORTH_LOG: log,

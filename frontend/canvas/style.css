@@ -1,0 +1,174 @@
+/* How the canvas looks: a tabloid's front page. The parts that the web page has too keep their own style, in new colors. */
+@import "../web/style.css";
+@import "./slides.css";
+
+@theme {
+  --font-loud:
+    "HelveticaNeue-CondensedBlack", "Avenir Next Condensed", "Roboto Condensed", "Arial Narrow",
+    Impact, sans-serif;
+  --color-paper: light-dark(#fbf8f1, #12110f);
+  --color-ink: light-dark(#12110f, #f6f1e6);
+  --color-dim: light-dark(#605b51, #aca595);
+  --color-line: light-dark(#d8d1c2, #38342c);
+  --color-soft: light-dark(#f0eadd, #201e1a);
+  --color-hi: light-dark(#c8102e, #ff5a5f);
+  --color-hi-soft: light-dark(#fbe3e1, #43201f);
+  --color-table: light-dark(#d9d3c6, #000);
+  --color-bar: light-dark(#12110f, #1c1a17);
+}
+
+@layer base {
+  html {
+    @apply h-full overflow-hidden overscroll-none;
+  }
+  body {
+    @apply bg-table fixed inset-0 m-0 flex max-w-none flex-col overflow-hidden p-0;
+  }
+  dialog {
+    margin-bottom: max(16px, env(safe-area-inset-bottom)); /* within reach of a thumb */
+  }
+}
+
+@layer components {
+  #dock {
+    --color-ink: #f6f1e6;
+    --color-dim: #b8b1a1;
+    --color-line: #4a453b;
+    --color-soft: #2a2722;
+    @apply bg-bar text-ink relative z-2 w-full flex-none px-3;
+    padding-bottom: max(10px, env(safe-area-inset-bottom));
+    touch-action: manipulation;
+    user-select: none;
+    -webkit-user-select: none;
+    > * {
+      @apply mx-auto max-w-[536px];
+    }
+  }
+  #level {
+    appearance: none;
+    display: block;
+    width: calc(100% + 24px);
+    max-width: none;
+    height: 4px;
+    margin: 0 -12px;
+    border: 0;
+    border-radius: 0;
+    background: var(--color-line);
+    &::-webkit-meter-inner-element {
+      display: block;
+      height: 4px;
+    }
+    &::-webkit-meter-bar {
+      height: 4px;
+      border: 0;
+      border-radius: 0;
+      background: var(--color-line);
+    }
+    &::-webkit-meter-optimum-value {
+      background: var(--color-hi);
+      transition: width 0.1s;
+    }
+    &::-moz-meter-bar {
+      background: var(--color-hi);
+    }
+  }
+  #says {
+    @apply text-dim my-0 truncate py-1.5 text-center text-[13.5px];
+  }
+  #sampling {
+    @apply pt-3 pb-1;
+    &[hidden] {
+      display: none;
+    }
+    button {
+      @apply text-ink bg-soft min-h-13 rounded-xl border-0 px-5 font-semibold;
+    }
+  }
+  #dock .row {
+    @apply mb-2 flex gap-1.5;
+    &[hidden] {
+      display: none;
+    }
+    button {
+      @apply bg-soft text-ink flex min-h-13 flex-1 items-center justify-center gap-1.5 rounded-xl border-0 px-2 text-[15px] font-semibold;
+    }
+    button:disabled {
+      @apply opacity-45;
+    }
+    svg {
+      @apply size-5 flex-none;
+    }
+    .square {
+      @apply flex-[0_0_46px] px-0;
+    }
+    #who {
+      @apply flex-[0_1_auto] px-2.5 text-sm leading-tight;
+    }
+    #go {
+      @apply bg-hi min-w-26 text-[17px] text-white;
+      color: light-dark(#fff, #12110f);
+    }
+  }
+  #zoom .plus {
+    opacity: 0;
+  }
+  [data-level="map"] #zoom .plus {
+    opacity: 1;
+  }
+  .tabs {
+    @apply flex;
+    button {
+      @apply text-dim grid min-h-12 min-w-0 flex-1 content-center justify-items-center gap-0.5 rounded-none border-0 bg-transparent px-0 py-1 text-xs;
+    }
+    button[aria-pressed="true"] {
+      @apply text-ink font-bold;
+      box-shadow: inset 0 3px 0 var(--color-hi);
+    }
+    svg {
+      @apply size-5;
+    }
+  }
+  #tray {
+    @apply bg-paper text-ink fixed inset-x-0 bottom-0 z-3 mx-auto grid max-w-[560px] gap-2 px-4 pt-3.5;
+    border-top: 4px solid var(--color-hi);
+    padding-bottom: max(16px, env(safe-area-inset-bottom));
+    animation: lift 0.2s ease-out;
+    &[hidden],
+    label[hidden] + .picks,
+    select {
+      display: none;
+    }
+    label {
+      @apply text-dim text-[15px] font-semibold;
+    }
+  }
+  @keyframes lift {
+    from {
+      transform: translateY(100%);
+    }
+  }
+  .picks {
+    @apply mb-1.5 grid grid-cols-3 gap-2;
+    &[data-for="listen"] {
+      @apply grid-cols-2;
+    }
+    button {
+      @apply block min-h-12 bg-transparent first-letter:uppercase px-1 py-1 text-[15px] leading-tight wrap-anywhere;
+    }
+    button[aria-pressed="true"] {
+      @apply border-hi border-2 font-bold;
+    }
+    button:disabled {
+      @apply opacity-45;
+    }
+  }
+  #tray-done {
+    @apply bg-hi min-h-13 rounded-xl border-0 font-semibold;
+    color: light-dark(#fff, #12110f);
+  }
+  @media (prefers-reduced-motion: reduce) {
+    #tray {
+      animation: none;
+    }
+  }
+}

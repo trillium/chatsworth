@@ -41,7 +41,8 @@ export function page(name: string, source: string) {
       '<link rel="stylesheet"',
       '<script src="/codemap/browser.ts"></script>\n$&',
     );
-  if (!/\.[jt]s$/.test(name) || /^(files|mic|sw)\./.test(name)) return undefined;
+  if (!/\.[jt]s$/.test(name) || /(^|\/)((files|mic|sw)\.|node_modules\/)/.test(name))
+    return undefined;
   const file = join(pageName, name);
   const before = kept.get(name);
   if (before?.source === source) return before.code;
