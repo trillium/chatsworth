@@ -46,6 +46,7 @@ export function takeRounds(options: Options) {
   let timer: NodeJS.Timeout | undefined;
   let round: { wanted: Wanted; pieces: Buffer[]; size: number; from: number } | undefined;
   let bad = 0;
+  let last: { id: string; ended: number } | undefined;
   let on = true;
 
   const needs = () => {
@@ -72,8 +73,8 @@ export function takeRounds(options: Options) {
     tell(text);
     options.over();
   }
-  function ask(before: string, last?: string) {
-    const next = nextOf(needs(), last);
+  function ask(before: string, label?: string) {
+    const next = nextOf(needs(), label);
     if (!next)
       return finish(
         `${before} ${only ? `That is enough of the ${only.name} sound.` : "That is everything a model needs. Listen to them on the page, then say train on the samples."}`.trim(),
@@ -105,6 +106,7 @@ export function takeRounds(options: Options) {
     const missing = Math.max(0, took - Math.min(size, whole) / RATE);
     tone("stop");
     const sample = options.save(wanted, pcm, missing);
+    last = { id: sample.id, ended: now() };
     send({ t: "sampled" });
     bad = sample.why ? bad + 1 : 0;
     const got = needs().find((need) => need.label === wanted.label);
@@ -137,5 +139,7 @@ export function takeRounds(options: Options) {
       if (round.size >= whole) done();
     },
     stop,
+    /** The round that was still going on at this time, if it is over and kept by now. */
+    during: (at: number) => (last && at < last.ended ? last.id : undefined),
   };
 }

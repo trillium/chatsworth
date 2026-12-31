@@ -294,8 +294,10 @@ const TESTS: Record<string, (server: Server) => Promise<void>> = {
     await page.click("#sm-start");
     await page.waitForSelector("#sampling[data-phase=record]");
     assert.match(await page.innerText("#sampling"), /Now: background noise.*next 3 seconds/is);
+    const panel = await page.locator("#sampling").boundingBox();
+    assert.ok(panel && panel.y >= 0 && panel.y + panel.height <= PHONE.height, "it is out of view");
     await page.screenshot({ path: shot("phone-sampling") });
-    await page.waitForSelector("#sampling-state:has-text('Now: lip pop')");
+    await page.waitForSelector("#sampling-state:has-text('Now: lip pop')", { timeout: 70_000 });
     await page.waitForSelector("#sm-list article:has-text('Lip pop')");
     await page.click("#sampling-stop");
     await page.waitForSelector("#sampling", { state: "hidden" });

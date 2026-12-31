@@ -83,7 +83,7 @@ function facts({ quality, spans, background, counts, seconds }: Sample) {
     `loudest ${quality.loudest} dB`,
     `${share(quality.clipped)} too loud`,
   ];
-  return el("p", `${all.join(", ")}.`, "small my-1");
+  return el("p", `${all.join(", ")}.`, "small mt-1 mb-2.5");
 }
 
 function show(sample: Sample) {

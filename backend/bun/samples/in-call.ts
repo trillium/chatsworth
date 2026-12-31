@@ -109,12 +109,15 @@ export function makeSampling(call: Call) {
     stop,
     /** A piece of the microphone. */
     audio: (pcm: Buffer) => rounds?.audio(pcm),
-    /** Whether these words belong to a round, or end them. No brain hears either. */
-    takes(text: string) {
+    /** Whether these words, begun at this time, belong to a round, or end them. No brain hears either. */
+    takes(text: string, began: number) {
       if (!on()) return false;
       if (endsSampling(text) || /^stop\W*$/i.test(text)) {
         const taking = Boolean(rounds);
+        const spoiled = rounds?.during(began); // it has these very words in it
+        if (spoiled) keepSample(spoiled, false);
         stop("Stopped.");
+        call.send({ t: "sampled" });
         call.hush();
         if (taking) call.tell("Stopped. What came through is kept.");
       }

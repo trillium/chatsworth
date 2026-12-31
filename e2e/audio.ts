@@ -67,7 +67,9 @@ function makeRoom() {
   const room = Buffer.alloc(RATE * 2 * 90);
   for (let i = 0; i < room.length; i += 2)
     room.writeInt16LE(Math.round((Math.random() - 0.5) * 50), i);
-  for (let at = 0; at + pops.length < room.length; at += pops.length + RATE) pops.copy(room, at);
+  for (let at = 0; at + pops.length < room.length; at += pops.length + RATE)
+    for (let i = 0; i < pops.length; i += 2)
+      room.writeInt16LE(room.readInt16LE(at + i) + pops.readInt16LE(i), at + i);
   writeFileSync(wavOf("mic-room"), wav(room));
 }
 

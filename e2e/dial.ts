@@ -5,7 +5,7 @@ import type { Answerer, Packet, Stage, ToPage, ToServer } from "../contract/mess
 import { wavOf } from "./audio.ts";
 
 const PIECE = 3200; // a tenth of a second
-export const soundOf = (name: string) => readFileSync(wavOf(name)).subarray(44);
+const soundOf = (name: string) => readFileSync(wavOf(name)).subarray(44);
 
 export const isPacket = (m: ToPage): m is Packet => m.t === "packet" && !m.live;
 const told = (seen: ToPage[]) =>
@@ -21,6 +21,7 @@ export async function dial(url: string, brain: Answerer, model?: string, chat?: 
   const seen: ToPage[] = [];
   const waiting = new Set<() => void>();
   let queue: Buffer = Buffer.alloc(0);
+  const sent: Buffer[] = [];
   let sound = 0;
   let from = 0;
   const send = (m: ToServer) => socket.send(JSON.stringify(m));
@@ -57,14 +58,20 @@ export async function dial(url: string, brain: Answerer, model?: string, chat?: 
   await until("ready", (m) => m.t === "ready", 120);
   const feed = setInterval(() => {
     const piece = Buffer.alloc(PIECE);
-    for (let i = 0; room && i < PIECE; i += 2)
-      piece.writeInt16LE(Math.round((Math.random() - 0.5) * 2 * room), i);
     queue.copy(piece, 0, 0, PIECE);
+    // Over the words as well, as a microphone hears them: made speech has no sound at all in its pauses.
+    for (let i = 0; room && i < PIECE; i += 2) {
+      const loud = piece.readInt16LE(i) + (Math.random() - 0.5) * 2 * room;
+      piece.writeInt16LE(Math.max(-32768, Math.min(32767, Math.round(loud))), i);
+    }
     queue = queue.subarray(PIECE);
+    sent.push(piece);
     socket.send(piece);
   }, 100);
   return {
     seen,
+    /** All that the microphone gave so far. */
+    sent: () => Buffer.concat(sent),
     until,
     packet: async (stage: Stage, seconds?: number) =>
       (await until(stage, (m) => isPacket(m) && m.stage === stage, seconds)) as Packet,

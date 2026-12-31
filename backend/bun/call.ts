@@ -1180,7 +1180,10 @@ export function call(browser: WebSocket, speech: LocalSpeechServer, app?: App) {
     work(request) {
       if (!handled) return; // an echo of a replay
       const turn = utter ?? newUtterance();
-      if (commandFor(request.request)?.id !== "end" && sampling.takes(request.request)) {
+      if (
+        commandFor(request.request)?.id !== "end" &&
+        sampling.takes(request.request, turn.start)
+      ) {
         held = false;
         return packet(turn, "noted", {
           title: "Part of a sample",

@@ -6,7 +6,7 @@ import type { AddressInfo } from "node:net";
 import { join } from "node:path";
 import type { ToPage } from "../contract/messages.ts";
 import type { Sample, SampleBook } from "../contract/samples.ts";
-import { dial, isPacket, soundOf } from "./dial.ts";
+import { dial, isPacket } from "./dial.ts";
 import { startServer } from "./server.ts";
 
 const ROOM = 25; // how loud it is between words, of 32767
@@ -49,8 +49,14 @@ export async function samples() {
     await call.until("the end of it", off);
     assert.ok(!call.seen.some((m) => isPacket(m) && m.stage === "sent"), "a brain heard a round");
 
-    const [first, ...others] = (await book()).samples as [Sample, ...Sample[]];
-    assert.equal(others.length, 0, "a round that was stopped is kept");
+    const taken = (await book()).samples;
+    const first = taken.at(-1) as Sample;
+    // The words that ended it are in the second round, if that was over before they were written down.
+    assert.deepEqual(
+      taken.slice(0, -1).filter((s) => s.keep),
+      [],
+      "the words that stopped it are in a kept round",
+    );
     assert.deepEqual(
       [first.label, first.seconds, first.why, first.keep],
       ["lip_pop", 3, undefined, true],
@@ -60,10 +66,7 @@ export async function samples() {
       await (await fetch(`${server.url}samples/${first.id}.wav`)).arrayBuffer(),
     );
     assert.equal(wav.length, 44 + 3 * 32_000);
-    assert.ok(
-      wav.includes(soundOf("pops").subarray(3200, 32_000)),
-      "the sound is not as it was sent",
-    );
+    assert.ok(call.sent().includes(wav.subarray(44)), "the sound is not as it was sent");
 
     await call.pause(4);
     const before = call.seconds();
@@ -76,6 +79,12 @@ export async function samples() {
     assert.equal(lipPop(await book())?.have, first.counts);
     assert.equal(lipPop(await book(`samples/${first.id}/drop`, "POST"))?.have, 0);
     assert.equal((await fetch(`${server.url}samples/train`, { method: "POST" })).status, 409);
+
+    const mute = await dial(server.url, "strict");
+    mute.send({ t: "sample", do: "start" });
+    await mute.until("it to stop by itself", off, 90);
+    assert.equal((await book()).samples.filter((s) => /blank/.test(s.why ?? "")).length, 3);
+    mute.hangUp();
 
     // The rest of what a model needs, as if taken before.
     const labels = ["background_noise_regular", "background_noise_talking", "silence", "lip_pop"];
@@ -97,12 +106,6 @@ export async function samples() {
       labels.map((label) => ({ label, takes: [{ samples: 48_000 }] })),
     );
     assert.equal((await book()).training?.state, "done");
-
-    const mute = await dial(server.url, "strict");
-    mute.send({ t: "sample", do: "start" });
-    await mute.until("it to stop by itself", off, 90);
-    assert.equal((await book()).samples.filter((s) => /blank/.test(s.why ?? "")).length, 3);
-    mute.hangUp();
   } finally {
     server.stop();
     trainer.stop();
