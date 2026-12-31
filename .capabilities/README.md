@@ -25,6 +25,8 @@ A `feat` commit must add or change a file here, and `test/capabilities.test.ts` 
 - [A planner that starts fresh](planner.md)
 - [Functions called by voice](functions-by-voice.md)
 - [Talk with clicks and mouth sounds](talk-with-clicks.md)
+- [Take sound samples](take-sound-samples.md)
+- [Train on your samples](train-on-your-samples.md)
 - [Programs of your own](your-own-programs.md)
 - [Your Talon commands](talon-commands.md)
 - [Keep what it did not understand](keep-what-was-missed.md)

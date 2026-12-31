@@ -8,6 +8,7 @@
   "clicks.ts",
   "sounds.ts",
   "misses.ts",
+  "samples.ts",
   "icons.ts",
   "mic.ts",
   "files.ts",

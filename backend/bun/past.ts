@@ -6,7 +6,7 @@ const MOST = 4000;
 /** Of these only the newest counts, for each thing said. */
 function newest(m: ToPage) {
   if (m.t === "state" || m.t === "parts") return `${m.t} ${m.u}`;
-  return ["load", "clicks", "brain"].includes(m.t) ? m.t : undefined;
+  return ["load", "clicks", "brain", "sampling"].includes(m.t) ? m.t : undefined;
 }
 
 export function makePast() {

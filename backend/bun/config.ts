@@ -26,6 +26,7 @@ type Given = {
   alsoSay?: Record<string, string[]>;
   talon?: { command?: string[]; folders?: string[]; spelled?: Record<string, string> };
   clicks?: { command?: string[]; sounds?: Partial<Sounds> };
+  samples?: { sounds?: string[]; seconds?: number; trainer?: string };
 };
 const given: Given = existsSync(FILE) ? JSON.parse(readFileSync(FILE, "utf8")) : {};
 const DATA = resolve(ROOT, given.data ?? "data");
@@ -35,6 +36,13 @@ const NAME = process.env.CHATSWORTH_FRONTEND ?? given.frontend ?? "web";
 const FRONTEND = resolve(ROOT, "frontend", NAME);
 if (!existsSync(join(FRONTEND, "served.json")))
   throw new Error(`no frontend named "${NAME}": frontend/${NAME}/served.json is missing`);
+
+const SOUNDS: Sounds = {
+  start: ["cluck"],
+  stop: ["tongue-click"],
+  repeat: ["lip-pop"],
+  ...given.clicks?.sounds,
+};
 
 export const config = {
   host: given.host ?? "localhost", // only for the address printed at the start
@@ -67,12 +75,14 @@ export const config = {
   },
   clicks: {
     command: given.clicks?.command ?? [], // with none, the page has buttons for the same
-    sounds: {
-      start: ["cluck"],
-      stop: ["tongue-click"],
-      repeat: ["lip-pop"],
-      ...given.clicks?.sounds,
-    },
+    sounds: SOUNDS,
+  },
+  // Rounds of sound that a call asks for, and the trainer that makes a model of them. With none, they are only kept.
+  samples: {
+    sounds: given.samples?.sounds?.map((name) => [name]) ?? Object.values(SOUNDS),
+    seconds: given.samples?.seconds ?? 10,
+    trainer: given.samples?.trainer ?? "",
+    folder: resolve(process.env.CHATSWORTH_SAMPLES ?? resolve(DATA, "samples")),
   },
   sounds: resolve(DATA, "sounds.jsonl"), // clicks that were heard, for tuning a detector
   misses: {

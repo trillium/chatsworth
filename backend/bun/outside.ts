@@ -39,7 +39,7 @@ function hold(next?: Held) {
 }
 
 /** What a page that joined may do to the call. */
-const MAY: ToServer["t"][] = ["stop", "strict", "use", "go", "press", "draft"];
+const MAY: ToServer["t"][] = ["stop", "strict", "use", "go", "press", "draft", "sample"];
 
 /** A page that joins whichever call is on, and the next one as it begins. */
 export function watch(page: WebSocket) {

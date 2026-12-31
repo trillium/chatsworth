@@ -38,6 +38,10 @@
       "repeat": ["lip-pop"]
     }
   },
+  "samples": {
+    "seconds": 10,
+    "trainer": "http://trainer.example.com:8750"
+  },
   "talon": {
     "command": ["ssh", "second-computer", "~/.talon/bin/repl"],
     "folders": ["home"],

@@ -1,5 +1,5 @@
 // Sound as a WAV file.
-const HEAD = 44;
+export const HEAD = 44; // bytes before the sound
 
 /** 16-bit mono sound with the header that a player needs. */
 export function wav(pcm: Buffer, rate = 16000) {

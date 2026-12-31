@@ -39,6 +39,7 @@ import { address, joinCalls } from "./joined.ts";
 import { forgetAll, keepView, recall, remember } from "./keep.ts";
 import { showMisses } from "./misses.ts";
 import { sharedPicks } from "./picks.ts";
+import { connectSamples, samplesOver, samplesReady, showSamples, showSampling } from "./samples.ts";
 import { clearSounds } from "./sounds.ts";
 
 type Line = {
@@ -312,7 +313,7 @@ function tab(name = "flow") {
   document.body.dataset.tab = name;
   for (const b of tabs) b.setAttribute("aria-pressed", String(b.dataset.tab === name));
   filesTab(name === "files");
-  if (name === "sounds") void showMisses();
+  if (name === "sounds") void Promise.all([showMisses(), showSamples()]);
   remember("tab", name);
 }
 const PICTURES: Record<string, string> = {
@@ -392,6 +393,11 @@ function receive(m: ToPage & { ago?: number }) {
   if (m.t === "chat" && carrying && !m.kept) clearTalk(); // it had ended, so this one is new
   if (m.t === "noted") void showNotes();
   if (m.t === "miss") void showMisses();
+  if (m.t === "sampled") void showSamples();
+  if (m.t === "sampling") {
+    showSampling(m);
+    void listenRaw(m.on);
+  }
   if (m.t === "packet") {
     packet(m);
     if (m.stage === "failed") turnLost();
@@ -439,6 +445,7 @@ function receive(m: ToPage & { ago?: number }) {
       if (audio?.state !== "running") status("Tap anywhere to go on.");
     }
     go.disabled = false;
+    samplesReady();
   }
   if (m.t === "heard") {
     if (!clicking) showWords(m.text);
@@ -504,6 +511,7 @@ function tell(m: ToServer) {
 }
 
 connectWords(tell);
+connectSamples({ live: () => live, begin: () => audio || void start(), tell });
 wordsBox(live, byClick());
 $("listen").addEventListener("change", () => {
   if (!live) wordsBox(live, byClick());
@@ -520,6 +528,35 @@ function clearTalk() {
 function micLevel(level: number) {
   $<HTMLMeterElement>("level").value = level;
   light("mic", level > 0.02);
+}
+
+const openMic = (clean: boolean) =>
+  navigator.mediaDevices.getUserMedia({
+    audio: {
+      echoCancellation: clean,
+      noiseSuppression: clean,
+      autoGainControl: clean,
+      channelCount: 1,
+    },
+  });
+let filters = false; // whether this call's microphone goes through the browser's filters for speech
+let ears: AudioWorkletNode | undefined;
+let source: MediaStreamAudioSourceNode | undefined;
+let raw = false;
+/** Samples need the microphone as it is. A browser may not change one that is open, so it is opened anew. */
+async function listenRaw(on: boolean) {
+  if (!filters || on === raw || !audio || !ears) return;
+  raw = on;
+  const sound = audio;
+  const next = await openMic(!on).catch(() => undefined);
+  if (!next) return add(el("p", "The microphone keeps its filters, which can wipe out a sound."));
+  const old = audio === sound ? stream : next; // or the call has ended meanwhile
+  for (const track of old?.getTracks() ?? []) track.stop();
+  if (old === next) return;
+  source?.disconnect();
+  source = sound.createMediaStreamSource(next);
+  source.connect(ears);
+  stream = next;
 }
 
 async function start() {
@@ -545,20 +582,17 @@ async function start() {
     const draft = clicking && carrying ? words() : "";
     showWords(draft);
     wordsBox(live, clicking);
-    stream = await navigator.mediaDevices.getUserMedia({
-      audio: {
-        echoCancellation: clean,
-        noiseSuppression: clean,
-        autoGainControl: clean,
-        channelCount: 1,
-      },
-    });
+    filters = clean;
+    raw = false;
+    stream = await openMic(clean);
     await audio.audioWorklet.addModule("/mic.ts");
     await wake(audio);
     const node = new AudioWorkletNode(audio, "mic");
     const silent = audio.createGain();
     silent.gain.value = 0;
-    audio.createMediaStreamSource(stream).connect(node).connect(silent).connect(audio.destination);
+    source = audio.createMediaStreamSource(stream);
+    source.connect(node).connect(silent).connect(audio.destination);
+    ears = node;
     const ws = new WebSocket(address("call"));
     socket = ws;
     ws.binaryType = "arraybuffer";
@@ -624,6 +658,7 @@ function stop(over: boolean) {
 // What a call leaves behind on the page, its own or one that it joined.
 function settle() {
   live = false;
+  samplesOver();
   wordsBox(live, byClick());
   current = undefined;
   thinking = false;
