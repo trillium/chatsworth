@@ -4,3 +4,4 @@ licence
 licences
 Silero
 Zechner
+PARROTSD

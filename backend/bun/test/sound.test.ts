@@ -32,6 +32,19 @@ test("sound goes out as it is due, and a cut drops the rest", async () => {
   sound.close();
 });
 
+// Bug fixed: on a slow computer time passed between two pieces, and one more went out than was due.
+test("no more goes out ahead when sending takes time", () => {
+  const out: Buffer[] = [];
+  const sound = makeSound((pcm) => {
+    out.push(pcm);
+    const from = performance.now();
+    while (performance.now() < from + 3);
+  });
+  sound.add(Buffer.alloc(3 * SECOND, 1));
+  sound.close();
+  expect(Buffer.concat(out).length / SECOND).toBeCloseTo(0.3);
+});
+
 test("a tone sounds over the voice, not after it", () => {
   const out: Buffer[] = [];
   const sound = makeSound((pcm) => out.push(pcm));

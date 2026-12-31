@@ -106,6 +106,24 @@ next part, the start sound the part before, and the repeat sound the same part a
 the microphone is opened without its echo, noise and loudness filters. The Sounds tab
 shows what each one does, and lights up as it is heard.
 
+## Sound samples
+
+A model that knows your sounds needs many of them, and they have to come through well. Say **"take samples"** and the voice
+asks for one thing at a time: "For the next 10 seconds, make the lip pop sound back to back", or talking, or just the room.
+Each round is kept as it reached the server, in `data/samples`. **"Sample the pop sound"** asks for that one alone, and a new
+name begins a new sound. "Stop sampling" ends it, and the next time goes on from there.
+
+The Sounds tab lists every round with what was measured: what went missing, how far the sound stands out and where it was
+found. Play a round back and drop it if it came through badly. What each sound still needs is shown above them. The amounts
+are those of [parrot.py](https://github.com/chaosparrot/parrot.py): 41 seconds of the sound itself, which is about 300 lip
+pops, and 60 seconds of each background.
+
+**"Train on the samples"** sends the rounds you kept to a trainer of your own, whose address is `samples.trainer` in the
+settings. It gets one file at `POST /train`: `PARROTSD`, the length of a JSON list as four bytes, the list, the 16 kHz 16-bit
+sound of every round, and a SHA-256 checksum. It answers with `{ "job": "<id>" }`, and `GET /jobs/<id>` then says how it goes.
+`samples.sounds` lists the sounds to ask for, if they are not the ones under `clicks`. Without a detector, the page opens the
+microphone without its filters while samples are taken; an app that holds a call has to do that itself.
+
 ## Programs of your own
 
 A command can run a program on your computer. None are built in: list yours under `tools` in the settings, each with the

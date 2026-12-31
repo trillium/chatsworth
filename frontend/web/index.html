@@ -76,6 +76,14 @@
 <h2>Just heard</h2>
 <ol id="s-trail" class="[&>li]:border-line [&>li]:border-b [&>li]:py-1.5" data-empty="1"><li class="small">Nothing in this visit yet.</li></ol>
 </div>
+<h2>Sound samples</h2>
+<p class="small">The voice asks for one thing at a time, such as a sound back to back or just the room, and records ten seconds of it. Listen to how each round came through, and drop the bad ones. When there is enough, the rest can train a model that knows your sounds. In a call, say “take samples”, “sample the pop sound” or “stop sampling”.</p>
+<p class="bar"><button type="button" id="sm-start" class="border-hi bg-hi text-paper font-semibold">Take samples</button><button type="button" id="sm-train" disabled>Train a model</button></p>
+<p class="small" id="sm-waits"></p>
+<div id="sm-training"></div>
+<ul id="sm-needs" class="my-3 list-none p-0"></ul>
+<h2>Rounds, newest first</h2>
+<div id="sm-list"></div>
 <h2>What it did not understand</h2>
 <p class="small" id="s-not-kept">Not kept. To keep the words and sounds that did nothing, with a clip of each, turn on keepMisses in the settings.</p>
 <p class="small" id="s-kept" hidden>Words that matched no command, and sounds that were almost clear enough. Each is saved on the server with its sound and with what you did next.</p>
@@ -118,10 +126,15 @@
 <ul>
 <li><b>To a model:</b> with Claude picked, the text of what you say goes to Anthropic on your Claude login and counts toward your usage. The audio never leaves your own computers. With a local model or Echo, neither do the words. Your first mate gets the text by way of the app that holds the call, and that app says where it goes from there.</li>
 <li><b>Added by Claude Code:</b> besides what is shown per turn, it adds a few lines of its own (today's date, the computer and folder it runs in, your account email). This page cannot show those word for word.</li>
-<li><b>Saved:</b> the notes you leave, your picks, the names of the clicks that were heard and, if the settings ask for it, what was not understood with its sound. The server writes no other audio or words to disk. This browser keeps the page as you left it, with what was said, until you start a new call or press “Forget it all”.</li>
+<li><b>Saved:</b> the notes you leave, your picks, the names of the clicks that were heard the rounds of sound samples you asked for and, if the settings ask for it, what was not understood with its sound. Training sends the rounds you kept to the trainer in your settings, and nowhere else. The server writes no other audio or words to disk. This browser keeps the page as you left it, with what was said, until you start a new call or press “Forget it all”.</li>
 </ul>
 </section>
 </main>
+<section id="sampling" class="border-hi bg-paper data-[phase=record]:border-good data-[phase=record]:bg-good-soft fixed inset-x-3 bottom-[max(12px,env(safe-area-inset-bottom))] z-10 mx-auto max-w-[720px] rounded-xl border-2 px-4 py-3 shadow-lg" aria-label="Sound samples" hidden>
+<div class="flex items-center justify-between gap-3"><b id="sampling-state" class="text-xl" aria-live="polite"></b><button type="button" id="sampling-stop" class="shrink-0">Stop</button></div>
+<p id="sampling-text" class="my-2 text-[17px]"></p>
+<div class="bg-line h-2 overflow-hidden rounded-full"><i id="sampling-bar" class="bg-good block h-full"></i></div>
+</section>
 <dialog id="sheet"><div class="flex items-center justify-between gap-2.5"><h2 id="sheet-title" class="[&_.icon]:text-hi my-0 flex items-center gap-2.5"></h2><button type="button" id="sheet-close" class="flex min-w-11 items-center justify-center p-2" aria-label="Close"></button></div><div id="sheet-body"></div></dialog>
 <dialog id="file-sheet"><div class="flex items-center justify-between gap-2.5"><h2 id="file-title" class="my-0 flex items-center gap-2.5"></h2><button type="button" id="file-close" class="flex min-w-11 items-center justify-center p-2" aria-label="Close"></button></div><div id="file-body"></div></dialog>
 <script type="module" src="/app.ts"></script>
