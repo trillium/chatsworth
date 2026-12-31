@@ -280,9 +280,12 @@ const TESTS: Tests = {
   },
   async map({ url }) {
     const { page, close } = await open(url, "question", PHONE, "dark");
-    const row = (file: string) => page.locator(`.f-row:not(.f-folder):has-text("${file}")`);
+    const row = (file: string) =>
+      page.locator(`.f-row:not(.f-folder):has(.f-name:text-is("${file}"))`);
     const used = (file: string) =>
-      page.waitForSelector(`.f-row:not(.f-folder):not(.s-none):not(.s-loaded):has-text("${file}")`);
+      page.waitForSelector(
+        `.f-row:not(.f-folder):not(.s-none):not(.s-loaded):has(.f-name:text-is("${file}"))`,
+      );
     await page.click("button[data-tab=files]");
     await page.waitForSelector("#f-tree .f-row");
     await page.selectOption("#brain", "echo");
