@@ -73,8 +73,9 @@ Three ways of listening, changed by voice alone. The words are matched against r
 model decides which one listens.
 
 - **"Agent base"** files what you say. A model hears each thing and files it under a topic, by calling a function. The
-  local model that `base` names in the settings is asked first. When it can't make the calls, a Claude model takes over
-  and says so. "What do I have?" reads the topics back.
+  local model that `base` names in the settings is asked first, and a Claude model takes what it can't do. You hear what
+  the functions answered, such as "Filed under garden", never a model's own word for it. "What do I have?" reads the
+  topics back.
 - **"Agent commands"** is Deterministic: no model hears you.
 - **"Agent smart"** is the planner, a stronger Claude model that starts with an empty chat. "Agent smart context five"
   hands it the last five turns, and "agent smart search cow" the places where a cow came up. Once it listens, it can

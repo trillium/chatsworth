@@ -6,8 +6,8 @@ import { plain } from "./commands.ts";
 import { config } from "./config.ts";
 import { alike } from "./letters.ts";
 
-/** A function that a model called while it answered. */
-export type Called = { name: string; args: unknown; ok: boolean };
+/** A function that a model called while it answered. `by` is the model, where two share the work. */
+export type Called = { name: string; args: unknown; ok: boolean; by?: string };
 
 export type LogLine = {
   at: string;

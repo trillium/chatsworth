@@ -29,6 +29,14 @@ test("a kind that is not one of the three is a note, and no topic is the inbox",
   expect(callFn("record", { text: "a", topic: "?!" }).text).toBe("Filed under inbox.");
 });
 
+test("a topic said in the plural or the singular is the one that was there first", () => {
+  callFn("record", { text: "a", topic: "pets" });
+  expect(callFn("record", { text: "b", topic: "Pet" }).text).toBe("Filed under pets.");
+  callFn("record", { text: "c", topic: "car" });
+  expect(callFn("record", { text: "d", topic: "cars" }).text).toBe("Filed under car.");
+  expect(callFn("record", { text: "e", topic: "carpet" }).text).toBe("Filed under carpet.");
+});
+
 test("arguments that do not fit come back as words, and nothing is filed", () => {
   expect(callFn("record", { topic: "garden" })).toMatchObject({ ok: false });
   expect(callFn("record", { text: "  ", topic: "garden" }).text).toMatch(/^record needs text/);

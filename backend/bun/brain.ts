@@ -30,8 +30,9 @@ export type Watch = (seen: {
   text?: string;
   raw?: string;
   tokens?: Tokens;
-  /** A function the brain called. */
+  /** A function the brain called, and what the function answered. */
   called?: Called;
+  answered?: string;
 }) => void;
 /** Says what the brain is really doing; an empty one is only a sign of life. */
 export type State = (now: { phase?: Phase; detail?: string }) => void;
@@ -71,7 +72,7 @@ export function makeBrain(wanted: {
     return makeBase({
       watch,
       state,
-      fallback: () => claude(config.base.fallback, BASE_INSTRUCTIONS, watch, state, BASE),
+      fallback: (hear) => claude(config.base.fallback, BASE_INSTRUCTIONS, hear, state, BASE),
     });
   if (brain === "mate")
     return {
@@ -289,6 +290,7 @@ function claude(
         title: `It called ${call.name}`,
         text: `${JSON.stringify(call.args)}\n\n${said(block.content)}`,
         called: { ...call, ok: !block.is_error },
+        answered: said(block.content),
       });
     }
     if (d.type === "result") {

@@ -18,6 +18,7 @@ config.claude.command = join(folder, "claude");
 const standIn = join(import.meta.dir, "stand-ins", "claude.ts");
 writeFileSync(config.claude.command, `#!/bin/sh\nexec "${process.execPath}" "${standIn}" "$@"\n`);
 chmodSync(config.claude.command, 0o755);
+const CLAUDE = `Claude (${config.base.fallback}), through Claude Code on the server`;
 
 const open: { stop?(): void; close?(): void }[] = [];
 afterAll(() => {
@@ -28,16 +29,16 @@ beforeEach(() => {
   rmSync(config.log, { force: true });
 });
 
-/** A base brain on a stand-in local model, with what it called and whether the fallback was used. */
+/** A base brain on a stand-in local model, with what it called and how often the other brain was made. */
 function base(answer?: Parameters<typeof standInOllama>[0], waitMs?: number) {
   const ollama = standInOllama(answer);
   const called: Called[] = [];
   const seen: string[] = [];
   let fellBack = 0;
   const other: Brain = {
-    label: "the fallback",
+    label: "the other one",
     context: [],
-    reply: async (text) => `Fallback filed: ${text}`,
+    reply: async (text) => `The other one heard: ${text}`,
     close() {},
   };
   const brain = makeBase({
@@ -57,93 +58,165 @@ function base(answer?: Parameters<typeof standInOllama>[0], waitMs?: number) {
   open.push(ollama, brain);
   return { brain, ollama, called, seen, fellBack: () => fellBack };
 }
+const afterCalls = (asked: Asked) => asked.messages.at(-1)?.role === "tool";
+const topicsCall = { calls: [["topics", {}] as [string, object]] };
 
 test("the local model's call files what was said, and its result is the answer", async () => {
   const { brain, ollama, called, fellBack } = base();
   expect(await brain.reply("My cat needs a new bed.")).toBe("Filed under cats.");
   expect(readKept()).toMatchObject([{ topic: "cats", text: "My cat needs a new bed." }]);
-  expect(called).toEqual([
-    { name: "record", args: { text: "My cat needs a new bed.", topic: "cats" }, ok: true },
-  ]);
+  const args = { text: "My cat needs a new bed.", topic: "cats" };
+  expect(called).toEqual([{ name: "record", args, ok: true, by: "stand-in" }]);
   expect(fellBack()).toBe(0);
   expect(brain.label).toBe("Base: stand-in in Ollama, calling functions");
-  const [first, second] = ollama.asked;
-  expect(first?.tools?.map((tool) => tool.function.name)).toEqual(BASE);
-  expect(second?.messages.at(-1)).toEqual({
-    role: "tool",
-    tool_name: "record",
-    content: "Filed under cats.",
-  });
+  expect(ollama.asked.length).toBe(1); // one round that worked is the whole job
+  expect(ollama.asked[0]?.tools?.map((tool) => tool.function.name)).toEqual(BASE);
 });
 
-test("it answers from what a function gave back", async () => {
-  const spoken = (asked: Asked) =>
-    asked.messages.at(-1)?.role === "tool"
-      ? { content: "You have cats, with one thing in it." }
-      : filing(asked);
-  const { brain } = base(spoken);
-  await brain.reply("My cat needs a new bed.");
-  expect(await brain.reply("What do I have?")).toBe("You have cats, with one thing in it.");
-  expect(brain.context.map((message) => message.role)).toEqual([
-    "user",
-    "assistant",
-    "user",
-    "assistant",
+test("what you hear is what the functions answered, not the model's own words", async () => {
+  const boasts = (asked: Asked) => ({
+    ...filing(asked),
+    content: "All saved under cats, dogs and birds!",
+  });
+  const { brain } = base(boasts);
+  expect(await brain.reply("My cat needs a new bed.")).toBe("Filed under cats.");
+  expect(await brain.reply("What do I have?")).toBe("1 topic: cats with 1.");
+  expect(brain.context.map((message) => message.content)).toEqual([
+    "My cat needs a new bed.",
+    "Filed under cats.",
+    "What do I have?",
+    "1 topic: cats with 1.",
   ]);
 });
 
-test("a model that can't call functions hands over to the fallback, for the rest of the chat", async () => {
+test("two things in one breath are a call each, and each place is said once", async () => {
+  const calls: [string, object][] = [
+    ["record", { text: "Feed the cat", topic: "cats" }],
+    ["record", { text: "Brush the cat", topic: "cats" }],
+    ["record", { text: "Buy seeds", topic: "garden" }],
+  ];
+  const { brain } = base(() => ({ calls }));
+  expect(await brain.reply("Feed and brush the cat, and buy seeds.")).toBe(
+    "Filed under cats. Filed under garden.",
+  );
+  expect(readKept().length).toBe(3);
+});
+
+test("a model that says it filed something, but called nothing, is asked once more", async () => {
+  const claims = (asked: Asked) => {
+    const messages = asked.messages.slice(0, -1);
+    return /called no function/.test(asked.messages.at(-1)?.content ?? "")
+      ? filing({ ...asked, messages })
+      : { content: "That is filed under garden." };
+  };
+  const { brain, ollama, fellBack } = base(claims);
+  expect(await brain.reply("Buy seeds.")).toBe("Filed under inbox.");
+  expect(readKept()).toMatchObject([{ topic: "inbox", text: "Buy seeds." }]);
+  expect(ollama.asked.length).toBe(2);
+  expect(fellBack()).toBe(0);
+});
+
+test("when it still calls nothing, Claude takes that one thing, and the local model the next", async () => {
+  const deafToSeeds = (asked: Asked) =>
+    /seeds/.test(asked.messages.findLast((message) => message.role === "user")?.content ?? "") ||
+    /called no function/.test(asked.messages.at(-1)?.content ?? "")
+      ? { content: "That is filed under garden." }
+      : filing(asked);
+  const { brain, seen, fellBack } = base(deafToSeeds);
+  expect(await brain.reply("Buy seeds.")).toBe("The other one heard: Buy seeds.");
+  expect(seen).toContain("The local model called nothing that worked");
+  expect(readKept()).toEqual([]);
+  expect(await brain.reply("My cat needs a new bed.")).toBe("Filed under cats.");
+  expect(fellBack()).toBe(1);
+  expect(brain.label).toBe("Base: stand-in in Ollama, calling functions");
+});
+
+test("the next thing said goes with the calls made before, and with no claim in words", async () => {
+  const { brain, ollama } = base();
+  await brain.reply("My cat needs a new bed.");
+  await brain.reply("Buy seeds.");
+  const second = ollama.asked.at(-1)?.messages;
+  expect(second?.map((message) => message.role)).toEqual([
+    "system",
+    "user",
+    "assistant",
+    "tool",
+    "user",
+  ]);
+  expect(second?.[3]).toEqual({ role: "tool", tool_name: "record", content: "Filed under cats." });
+});
+
+test("a look before the filing is no answer: it may still file", async () => {
+  const looksFirst = (asked: Asked) =>
+    afterCalls(asked) ? filing({ ...asked, messages: asked.messages.slice(0, 2) }) : topicsCall;
+  const { brain, ollama } = base(looksFirst);
+  expect(await brain.reply("My cat needs a new bed.")).toBe("Filed under cats.");
+  expect(ollama.asked.length).toBe(2);
+});
+
+test("a question is answered by its first look, however far the model goes on looking", async () => {
+  const { brain: filer } = base();
+  await filer.reply("My cat needs a new bed.");
+  const wanders = (asked: Asked) => ({
+    calls: [["read_topic", { topic: afterCalls(asked) ? "dogs" : "cats" }] as [string, object]],
+  });
+  const { brain, ollama } = base(wanders);
+  expect(await brain.reply("Read me what is under cats.")).toBe(
+    "Under cats there is 1.\n1: My cat needs a new bed.",
+  );
+  expect(ollama.asked.length).toBe(2);
+});
+
+test("a model that can't call functions hands over to Claude, for the rest of the chat", async () => {
   const { brain, ollama, seen, fellBack } = base(() => ({
     error: "stand-in does not support tools",
   }));
   expect(await brain.reply("Buy seeds.")).toBe(
-    "The local model did not manage, so Claude is filing from now on. Fallback filed: Buy seeds.",
+    "The local model did not manage, so Claude is filing from now on. The other one heard: Buy seeds.",
   );
   expect(seen).toContain("The local model did not manage");
-  expect(await brain.reply("And soil.")).toBe("Fallback filed: And soil.");
+  expect(await brain.reply("And soil.")).toBe("The other one heard: And soil.");
   expect(fellBack()).toBe(1);
   expect(ollama.asked.length).toBe(1); // the local model is not asked again
-  expect(brain.label).toBe("Base: the fallback");
+  expect(brain.label).toBe("Base: the other one");
 });
 
-test("a call written out as words is no call, so the fallback takes it", async () => {
+test("a call written out as words is no call, so Claude takes over", async () => {
   const written = '{"name": "record", "arguments": {"text": "Buy seeds", "topic": "garden"}}';
   const { brain, fellBack } = base(() => ({ content: written }));
-  expect(await brain.reply("Buy seeds.")).toMatch(/Fallback filed: Buy seeds\.$/);
+  expect(await brain.reply("Buy seeds.")).toMatch(
+    /from now on\. The other one heard: Buy seeds\.$/,
+  );
   expect(fellBack()).toBe(1);
   expect(readKept()).toEqual([]);
 });
 
 test("a model that gives no answer in time hands over too", async () => {
-  const { brain, fellBack } = base(async () => {
+  const slow = async () => {
     await Bun.sleep(400);
     return {};
-  }, 100);
-  expect(await brain.reply("Buy seeds.")).toMatch(/Fallback filed: Buy seeds\.$/);
+  };
+  const { brain, fellBack } = base(slow, 100);
+  expect(await brain.reply("Buy seeds.")).toMatch(
+    /from now on\. The other one heard: Buy seeds\.$/,
+  );
   expect(fellBack()).toBe(1);
-});
-
-test("what was already filed is not filed again when the model fails afterwards", async () => {
-  const breaksAfter = (asked: Asked) =>
-    asked.messages.at(-1)?.role === "tool" ? { error: "out of memory" } : filing(asked);
-  const { brain, fellBack } = base(breaksAfter);
-  expect(await brain.reply("Buy seeds.")).toBe("Filed under inbox.");
-  expect(readKept().length).toBe(1);
-  expect(fellBack()).toBe(0);
 });
 
 test("a function it has no right to is refused, and it is told so", async () => {
   const reaches = (asked: Asked) =>
-    asked.messages.at(-1)?.role === "tool"
+    afterCalls(asked)
       ? { content: "I could not look that up." }
       : { calls: [["search_log", { words: "cow" }] as [string, object]] };
   const { brain, ollama, called } = base(reaches);
-  expect(await brain.reply("What did I say about cows?")).toBe("I could not look that up.");
+  expect(await brain.reply("What did I say about cows?")).toBe(
+    "The other one heard: What did I say about cows?",
+  );
   expect(called).toMatchObject([{ name: "search_log", ok: false }]);
   expect(ollama.asked[1]?.messages.at(-1)?.content).toBe("There is no function named search_log.");
 });
 
-test("the fallback is a Claude model that files through the door", async () => {
+test("the Claude model that stands by files through the door, and says only what the function answered", async () => {
   const called: Called[] = [];
   const ollama = standInOllama(() => ({ error: "stand-in does not support tools" }));
   config.base.url = ollama.url;
@@ -157,12 +230,9 @@ test("the fallback is a Claude model that files through the door", async () => {
     "The local model did not manage, so Claude is filing from now on. Filed under cats.",
   );
   expect(readKept()).toMatchObject([{ topic: "cats", text: "My cat needs a new bed." }]);
-  expect(called).toEqual([
-    { name: "record", args: { text: "My cat needs a new bed.", topic: "cats" }, ok: true },
-  ]);
-  expect(brain.label).toBe(
-    `Base: Claude (${config.base.fallback}), through Claude Code on the server`,
-  );
+  const args = { text: "My cat needs a new bed.", topic: "cats" };
+  expect(called).toEqual([{ name: "record", args, ok: true, by: CLAUDE }]);
+  expect(brain.label).toBe(`Base: ${CLAUDE}`);
 });
 
 test("the planner looks into the log through the door, and files nothing", async () => {

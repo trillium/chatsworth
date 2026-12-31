@@ -25,6 +25,7 @@ export function standInOllama(answer: (asked: Asked) => Answered | Promise<Answe
     async fetch(request) {
       if (new URL(request.url).pathname === "/api/ps") return Response.json({ models: [] });
       const body = (await request.json()) as Asked;
+      if (!body.messages.length) return Response.json({ done: true }); // only loads the model
       asked.push(body);
       const { content = "", calls = [], error } = await answer(body);
       if (error) return Response.json({ error }, { status: 400 });

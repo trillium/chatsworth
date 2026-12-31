@@ -25,10 +25,15 @@ export const topicOf = (name: string) => plain(name) || INBOX;
 
 export function keep(given: { text: string; topic?: string; kind?: string }): Kept {
   const kind = KINDS.find((k) => k === given.kind) ?? "note";
+  // "pet" and "pets" are one topic: whichever was there first.
+  const name = topicOf(given.topic ?? "");
+  const same = topics().find(
+    ({ topic }) => [`${name}s`, name].includes(topic) || `${topic}s` === name,
+  );
   const kept: Kept = {
     id: randomUUID().slice(0, 8),
     at: new Date().toISOString(),
-    topic: topicOf(given.topic ?? ""),
+    topic: same?.topic ?? name,
     kind,
     text: given.text.trim(),
   };

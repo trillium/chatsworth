@@ -1,18 +1,22 @@
-// The base level's brain: it files what you say by calling functions. A local model is asked first. When it can't
-// make the calls, a Claude model takes over for the rest of the chat, and says so once.
+// The base level's brain: it files what you say by calling functions. A local model is asked first, and a Claude
+// model stands by. What you hear is what the functions answered, never a model's own claim that something was saved.
 import type { ChatMessage } from "../../contract/messages.ts";
 import type { Brain, State, Watch } from "./brain.ts";
 import { config } from "./config.ts";
 import { BASE, callFn, named, schemaOf } from "./functions.ts";
 
 export const BASE_INSTRUCTIONS = `You keep a person's spoken notes. Each message is something they said out loud, as speech to text wrote it down.
-Call record for every thing worth keeping, once for each separate thing. Keep their own words in the text. Give each a topic of one to three plain words, and use a topic that is already there when one fits: call topics first when you are not sure which exist.
-When they ask what they have, call topics or read_topic and answer from what comes back.
-After the calls, answer in one short spoken sentence that says where things went. Never say that something was saved unless record was called for it.`;
+Everything they say is either something to keep, or a question about what they have kept.
+For something to keep, call record with their own words as the text. When they say several things at once, make a call for each, all together.
+Give each thing a topic of one to three plain words that names what it is about, such as travel, recipes or work. Things about the same subject go under the same topic, and a new subject gets a new one.
+For a question about what they have kept, call topics to list all of it, or read_topic for the one topic they name.
+The person hears what the functions answer, not your words. So always make the call, and never say that something was saved, or what a topic holds, without it.`;
+const NUDGE =
+  "You called no function. What they said is either something to keep, which needs record, or a question about what they have, which needs topics or read_topic. Make the call now.";
 
-const ROUNDS = 4; // times a model may call functions before it has to answer
+const ROUNDS = 3; // times a model may try again when its calls did not work
 const WAIT_MS = 60000; // for one answer, which the first time includes loading the model
-const KEPT = 8; // messages of the chat that go along each time
+const TURNS = 4; // earlier things said that go along each time, with the calls they led to
 
 type ToolCall = { function: { name: string; arguments: unknown } };
 type Message =
@@ -26,6 +30,8 @@ type Answer = {
   prompt_eval_count?: number;
   eval_count?: number;
 };
+/** A call that was made for what you just said, what the function answered, and in which round of asking. */
+type Made = { name: string; ok: boolean; said: string; round: number };
 
 const tools = named(BASE).map((fn) => ({
   type: "function",
@@ -44,63 +50,90 @@ const argsOf = (given: unknown) => {
   }
 };
 
+const filed = (made: Made[]) => made.filter((one) => one.ok && one.name === "record");
+
+/** What is read out: where things were filed, or else what it first looked up. */
+function spoken(made: Made[]) {
+  if (filed(made).length) return [...new Set(filed(made).map((one) => one.said))].join(" ");
+  const looks = made.filter((one) => one.ok);
+  return looks.findLast((one) => one.round === looks[0]?.round)?.said ?? "";
+}
+
 export function makeBase(wanted: {
   watch: Watch;
   state: State;
-  /** The Claude model that takes over, with the same instructions and functions. */
-  fallback: () => Brain;
+  /** The Claude model that stands by, with the same instructions and functions. It reports its calls to `watch`. */
+  fallback: (watch: Watch) => Brain;
   url?: string;
   model?: string;
   waitMs?: number;
 }): Brain {
   const { watch, state, url = config.base.url, model = config.base.model } = wanted;
   const history: ChatMessage[] = [];
+  const earlier: Message[][] = []; // each thing said to the local model, with the calls it led to
   const stop = new AbortController();
   let other: Brain | undefined;
+  /** The local model failed outright, so the other one answers from now on. */
+  let handedOver = false;
+  let made: Made[] = [];
 
-  // Asking a loaded model for another context size makes Ollama reload it, so it is asked for the size it has.
-  async function size(signal: AbortSignal) {
-    const loaded = (await (await fetch(`${url}/api/ps`, { signal })).json()) as {
+  async function loaded(signal: AbortSignal) {
+    const all = (await (await fetch(`${url}/api/ps`, { signal })).json()) as {
       models?: { name: string; context_length?: number }[];
     };
-    return loaded.models?.find((one) => one.name === model)?.context_length ?? 8192;
+    return all.models ?? [];
   }
 
-  /** The local model's answer, after the functions it called. `made` counts the calls that worked. */
-  async function local(text: string, made: { calls: number; said: string[] }) {
-    const messages: Message[] = [
-      { role: "system", content: BASE_INSTRUCTIONS },
-      ...history.slice(-KEPT),
-      { role: "user", content: text },
+  async function ask(messages: Message[]) {
+    const signal = AbortSignal.any([stop.signal, AbortSignal.timeout(wanted.waitMs ?? WAIT_MS)]);
+    // Asking a loaded model for another context size makes Ollama reload it, so it is asked for the size it has.
+    const size = (await loaded(signal)).find((one) => one.name === model)?.context_length ?? 8192;
+    const body = {
+      model,
+      stream: false,
+      think: false,
+      keep_alive: "5m",
+      options: { num_ctx: size },
+      messages,
+      ...(messages.length ? { tools } : {}),
+    };
+    const response = await fetch(`${url}/api/chat`, {
+      method: "POST",
+      signal,
+      body: JSON.stringify(body),
+    });
+    const answer = (await response.json().catch(() => ({}))) as Answer;
+    if (!response.ok || answer.error)
+      throw new Error(answer.error ?? `Ollama answered HTTP ${response.status}`);
+    return answer;
+  }
+
+  // Load it early, but only into an empty seat: a request that waits holds up everyone else's.
+  loaded(stop.signal)
+    .then((all) => (all.length ? undefined : ask([])))
+    .catch(() => {});
+
+  /** Lets the local model make its calls for these words. They are in `made` as they happen. */
+  async function local(text: string) {
+    const turn: Message[] = [{ role: "user", content: text }];
+    const messages = () => [
+      { role: "system" as const, content: BASE_INSTRUCTIONS },
+      ...earlier.slice(-TURNS).flat(),
+      ...turn,
     ];
     watch({
       title: `Sent to ${model}`,
-      text: `${messages.length} messages, and ${tools.length} functions it can call.`,
-      raw: JSON.stringify({ messages, tools }, null, 2).slice(0, 8000),
+      text: `${messages().length} messages, and ${tools.length} functions it can call.`,
+      raw: JSON.stringify({ messages: messages(), tools }, null, 2).slice(0, 8000),
     });
     state({ phase: "asked", detail: `Sent to ${model}. Nothing back yet.` });
+    let nudged = false;
     for (let round = 0; round <= ROUNDS; round++) {
-      const signal = AbortSignal.any([stop.signal, AbortSignal.timeout(wanted.waitMs ?? WAIT_MS)]);
-      const response = await fetch(`${url}/api/chat`, {
-        method: "POST",
-        signal,
-        body: JSON.stringify({
-          model,
-          stream: false,
-          think: false,
-          keep_alive: "5m",
-          options: { num_ctx: await size(signal) },
-          messages,
-          tools,
-        }),
-      });
-      const answer = (await response.json().catch(() => ({}))) as Answer;
-      if (!response.ok || answer.error)
-        throw new Error(answer.error ?? `Ollama answered HTTP ${response.status}`);
+      const answer = await ask(nudged && !made.length ? [...messages(), nudge()] : messages());
       const calls = answer.message?.tool_calls ?? [];
       const content = (answer.message?.content ?? "").trim();
       watch({
-        title: calls.length ? `It asks for ${calls.length} function calls` : "Whole reply is back",
+        title: calls.length ? `It asks for ${calls.length} function calls` : "It asks for none",
         text: `${content}\n\nRead ${answer.prompt_eval_count ?? 0} tokens, wrote ${answer.eval_count ?? 0}.`,
         raw: JSON.stringify(answer, null, 2).slice(0, 8000),
         tokens: { read: answer.prompt_eval_count ?? 0, wrote: answer.eval_count ?? 0 },
@@ -108,10 +141,12 @@ export function makeBase(wanted: {
       if (!calls.length) {
         if (writtenOut(content))
           throw new Error(`${model} wrote a function call out as words, in place of making it.`);
-        return content || made.said.at(-1) || "Done.";
+        if (made.length || nudged) break;
+        nudged = true; // once more, and told what is missing
+        continue;
       }
       state({ phase: "writing", detail: "It is calling functions." });
-      messages.push({ role: "assistant", content, tool_calls: calls });
+      turn.push({ role: "assistant", content: "", tool_calls: calls });
       for (const call of calls) {
         const { name } = call.function;
         const args = argsOf(call.function.arguments);
@@ -119,41 +154,62 @@ export function makeBase(wanted: {
         watch({
           title: `It called ${name}`,
           text: `${JSON.stringify(args)}\n\n${result.text}`,
-          called: { name, args, ok: result.ok },
+          called: { name, args, ok: result.ok, by: model },
+          answered: result.text,
         });
-        if (result.ok) made.calls++;
-        made.said.push(result.text);
-        messages.push({ role: "tool", tool_name: name, content: result.text });
+        made.push({ name, ok: result.ok, said: result.text, round });
+        turn.push({ role: "tool", tool_name: name, content: result.text });
       }
+      // Filing is the whole job. After a look it may still file, once: a model left to go on looks up what
+      // nobody asked for.
+      const looks = new Set(made.filter((one) => one.ok).map((one) => one.round));
+      if (filed(made).length || looks.size > 1) break;
     }
-    return made.said.at(-1) ?? "Done.";
+    // The next thing said goes with how this one was done: its calls, and no claim in words.
+    if (made.some((one) => one.ok)) earlier.push(turn);
+  }
+  const nudge = (): Message => ({ role: "user", content: NUDGE });
+
+  /** The Claude model takes these words. Its own words are read out only when it called nothing. */
+  async function standIn(text: string) {
+    other ??= wanted.fallback((seen) => {
+      const called = seen.called && { ...seen.called, by: other?.label };
+      if (called)
+        made.push({ name: called.name, ok: called.ok, said: seen.answered ?? "", round: 0 });
+      watch({ ...seen, called });
+    });
+    made = [];
+    const words = await other.reply(text);
+    return spoken(made) || words;
+  }
+
+  async function answer(text: string) {
+    if (handedOver) return standIn(text);
+    made = [];
+    try {
+      await local(text);
+    } catch (error) {
+      if (stop.signal.aborted) throw error;
+      watch({ title: "The local model did not manage", text: messageOf(error) });
+      handedOver = true;
+      state({ phase: "asked", detail: "The local model did not manage. Claude has it now." });
+      return `The local model did not manage, so Claude is filing from now on. ${await standIn(text)}`;
+    }
+    if (made.some((one) => one.ok)) return spoken(made);
+    watch({ title: "The local model called nothing that worked", text: "Claude takes this one." });
+    state({ phase: "asked", detail: "The local model called nothing. Claude takes this one." });
+    return standIn(text).catch(() => "Nothing was filed for that.");
   }
 
   return {
     get label() {
-      return other ? `Base: ${other.label}` : `Base: ${model} in Ollama, calling functions`;
+      return handedOver && other
+        ? `Base: ${other.label}`
+        : `Base: ${model} in Ollama, calling functions`;
     },
     context: history,
     async reply(text) {
-      let reply: string;
-      if (other) reply = await other.reply(text);
-      else {
-        const made = { calls: 0, said: [] as string[] };
-        try {
-          reply = await local(text, made);
-        } catch (error) {
-          if (stop.signal.aborted) throw error;
-          const why = messageOf(error);
-          watch({ title: "The local model did not manage", text: why });
-          // What it already filed stays filed, so nothing is asked twice.
-          if (made.calls) reply = made.said.at(-1) ?? "Done.";
-          else {
-            other = wanted.fallback();
-            state({ phase: "asked", detail: "The local model did not manage. Claude has it now." });
-            reply = `The local model did not manage, so Claude is filing from now on. ${await other.reply(text)}`;
-          }
-        }
-      }
+      const reply = await answer(text);
       history.push({ role: "user", content: text }, { role: "assistant", content: reply });
       return reply;
     },
