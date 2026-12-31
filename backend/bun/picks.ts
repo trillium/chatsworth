@@ -11,7 +11,7 @@ export type Given = { [K in keyof Picks]?: unknown };
 /** The same words the page shows before the server has answered. */
 export const INSTRUCTIONS =
   "You are on a voice call. Your reply is read aloud exactly as written, so answer in short spoken sentences, with no lists, links or markup. You have no tools and cannot see the person's files; say so if asked.";
-const ANSWERERS = ["claude", "local", "tiny", "mate", "echo", "strict"] as const;
+const ANSWERERS = ["claude", "base", "local", "tiny", "mate", "echo", "strict"] as const;
 
 /** The picks, from whatever was kept or sent. */
 export function picksFrom(given: Given): Picks {

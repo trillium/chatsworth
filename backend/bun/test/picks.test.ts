@@ -35,6 +35,11 @@ test("picks that do are kept", () => {
   expect(picksFrom(mine)).toEqual(mine);
 });
 
+test("each thing that can answer can be picked", () => {
+  for (const brain of ["claude", "base", "local", "tiny", "mate", "echo", "strict"] as const)
+    expect(picksFrom({ brain }).brain).toBe(brain);
+});
+
 test("a change leaves the rest as it was, and each brain keeps its own model", () => {
   const before = picksFrom({ brain: "claude", models: { claude: "haiku" }, boost: 2 });
   const after = changed(before, { brain: "local", models: { local: "qwen3-coder:30b" } });
