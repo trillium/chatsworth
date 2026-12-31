@@ -1,5 +1,5 @@
 // The page in a headless browser, whose microphone plays the test speech. Pictures go to e2e/shots.
-// bun e2e/page.ts [flow] [strict] [notes] [buttons] [sounds] [joined] [back] [map]
+// bun e2e/page.ts [flow] [strict] [notes] [buttons] [sounds] [joined] [back] [map] [samples]
 import assert from "node:assert/strict";
 import { fileURLToPath } from "node:url";
 import { chromium, type ViewportSize } from "playwright";
@@ -286,6 +286,35 @@ const TESTS: Record<string, (server: Server) => Promise<void>> = {
     assert.equal((await gone.page.innerText("body")).trim(), "Server unreachable");
     await gone.page.screenshot({ path: shot("phone-unreachable") });
     await gone.page.context().browser()?.close();
+  },
+  async samples({ url }) {
+    const { page, close } = await open(url, "room", PHONE);
+    await page.selectOption("#brain", "echo");
+    await page.click("button[data-tab=sounds]");
+    await page.click("#sm-start");
+    await page.waitForSelector("#sampling[data-phase=record]");
+    assert.match(await page.innerText("#sampling"), /Now: background noise.*next 3 seconds/is);
+    await page.screenshot({ path: shot("phone-sampling") });
+    await page.waitForSelector("#sampling-state:has-text('Now: lip pop')");
+    await page.waitForSelector("#sm-list article:has-text('Lip pop')");
+    await page.click("#sampling-stop");
+    await page.waitForSelector("#sampling", { state: "hidden" });
+    await page.click("#go");
+    const round = page.locator("#sm-list article", { hasText: "Lip pop" }).first();
+    assert.match(await round.innerText(), /Came through well.*none missing.*Goes into training/is);
+    const clip = page.waitForResponse(/samples.*wav/);
+    await round.getByText("Play").click();
+    assert.equal((await clip).status(), 200);
+    assert.match(
+      await page.innerText("#sm-needs"),
+      /Lip pop\s+\d+ heard, \d+ of 42 s, about \d+ more/,
+    );
+    await page.locator("#sm-start").scrollIntoViewIfNeeded();
+    await page.screenshot({ path: shot("phone-samples"), fullPage: true });
+    await round.getByText("Drop").click();
+    await round.getByText("Left out of training.").waitFor();
+    assert.match(await page.innerText("#sm-needs"), /Lip pop\s+0 heard, 0 of 42 s/);
+    await close();
   },
   async map({ url }) {
     const { page, close } = await open(url, "question", PHONE, "dark");

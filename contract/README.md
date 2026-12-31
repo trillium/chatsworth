@@ -10,18 +10,19 @@ only what is in this folder, so any pair can run together.
 
 ## What the backend serves
 
-| Path             | What it is                                                                        |
-| ---------------- | --------------------------------------------------------------------------------- |
-| `/`              | the frontend's `index.html`                                                       |
-| `/<file>`        | a file the frontend lists in its `served.json`. TypeScript goes out without types |
-| `/style.css`     | made with Tailwind from the frontend's `style.css` and the classes in its files   |
-| `/brains.json`   | the brains and their models (`Brains`)                                            |
-| `/commands.json` | the spoken commands (`Command[]`)                                                 |
-| `/notes.json`    | the spoken notes (`NoteList`)                                                     |
-| `/misses.json`   | `{ on, misses: Miss[] }`, and `/misses/<id>.wav` for a clip                       |
-| `/picks`         | your picks, both ways, over a WebSocket (`PicksMessage`)                          |
-| `/clicks.json`   | whether sounds are listened for, and which (`ClickSetup`)                         |
-| `/codemap/...`   | the Files tab (`codemap.ts`). Optional: a backend without it answers 404          |
+| Path             | What it is                                                                                                                                                                                |
+| ---------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `/`              | the frontend's `index.html`                                                                                                                                                               |
+| `/<file>`        | a file the frontend lists in its `served.json`. TypeScript goes out without types                                                                                                         |
+| `/style.css`     | made with Tailwind from the frontend's `style.css` and the classes in its files                                                                                                           |
+| `/brains.json`   | the brains and their models (`Brains`)                                                                                                                                                    |
+| `/commands.json` | the spoken commands (`Command[]`)                                                                                                                                                         |
+| `/notes.json`    | the spoken notes (`NoteList`)                                                                                                                                                             |
+| `/misses.json`   | `{ on, misses: Miss[] }`, and `/misses/<id>.wav` for a clip                                                                                                                               |
+| `/picks`         | your picks, both ways, over a WebSocket (`PicksMessage`)                                                                                                                                  |
+| `/samples.json`  | the rounds of sound samples (`SampleBook`), and `/samples/<id>.wav` for one. `POST` to `/samples/<id>/keep`, `/samples/<id>/drop` or `/samples/train` answers with the list as it is then |
+| `/clicks.json`   | whether sounds are listened for, and which (`ClickSetup`)                                                                                                                                 |
+| `/codemap/...`   | the Files tab (`codemap.ts`). Optional: a backend without it answers 404                                                                                                                  |
 
 ## The call
 

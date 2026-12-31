@@ -1,5 +1,6 @@
 // What the page and the server say to each other during a call.
 
+import type { Sampling } from "./samples.ts";
 import type { Tone } from "./tones.ts";
 
 /** One hand-over in a call, drawn as an icon. */
@@ -92,6 +93,7 @@ export type PicksMessage = { t: "picks"; picks: Picks };
 
 export type ToPage =
   | Packet
+  | Sampling
   | { t: "note"; kind: string; text: string }
   /** `listen` comes only on a call that another app holds, since the page did not choose it. */
   | { t: "ready"; brain: string; ms: number; listen?: "open" | "clicks" }
@@ -130,7 +132,8 @@ export type ToPage =
   | { t: "tone"; kind?: ClickAct | Tone }
   | { t: "clicks"; state: ClickState; draft: string; writing: boolean }
   | { t: "noise"; name: string; near: boolean; power?: number; prob?: number; did?: ClickAct }
-  | { t: "cut" | "noted" | "miss" | "ended" };
+  /** With "sampled", the list of samples has changed. */
+  | { t: "cut" | "noted" | "miss" | "sampled" | "ended" };
 
 /** What a page hears that is in no call of its own. In a call that another app holds, all of `ToPage` as well. */
 export type ToWatcher =
@@ -162,7 +165,11 @@ export type ToServer =
   /** Another brain, from now on in this call. */
   | { t: "use"; brain: string; model?: string }
   | { t: "press"; do: ClickAct | "clear" }
-  | { t: "draft"; text: string };
+  | { t: "draft"; text: string }
+  /** Take samples, of everything or of one sound by its name. Or play one back, the last if none is named. */
+  | { t: "sample"; do: "start"; name?: string }
+  | { t: "sample"; do: "play"; id?: string }
+  | { t: "sample"; do: "stop" };
 
 /** An app that holds a call, to the server. Its microphone's sound comes beside these, as 16 kHz 16-bit mono. */
 export type FromApp =

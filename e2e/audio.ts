@@ -1,5 +1,5 @@
 // Speech for the tests, made once with the page's own voice and kept in e2e/audio, which git ignores.
-import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import WebSocket from "ws";
 import { config } from "../backend/bun/config.ts";
@@ -32,6 +32,10 @@ const PHRASES: Record<string, string> = {
   commands: "Agent commands.",
   search: "Agent search cat.",
   topics: "Agent topics.",
+  sample: "Sample the pop sound.",
+  pops: "Pop. Pop. Pop. Pop. Pop. Pop.",
+  enough: "Stop sampling.",
+  playback: "Play that sample.",
 };
 
 const silence = (seconds: number) => Buffer.alloc(RATE * 2 * seconds);
@@ -56,7 +60,22 @@ function speak(socket: WebSocket, id: string, text: string) {
 
 export const wavOf = (name: string) => `${FOLDER}${name}.wav`;
 
+/** A room that is never quite quiet, with the pops in it again and again: a microphone's sound for a round. */
+function makeRoom() {
+  if (existsSync(wavOf("mic-room"))) return;
+  const pops = readFileSync(wavOf("pops")).subarray(44);
+  const room = Buffer.alloc(RATE * 2 * 90);
+  for (let i = 0; i < room.length; i += 2)
+    room.writeInt16LE(Math.round((Math.random() - 0.5) * 50), i);
+  for (let at = 0; at + pops.length < room.length; at += pops.length + RATE) pops.copy(room, at);
+  writeFileSync(wavOf("mic-room"), wav(room));
+}
+
 export async function makeAudio() {
+  await makeWords();
+  makeRoom();
+}
+async function makeWords() {
   const missing = Object.entries(PHRASES).filter(([name]) => !existsSync(wavOf(name)));
   if (!missing.length) return;
   mkdirSync(FOLDER, { recursive: true });

@@ -17,7 +17,7 @@ export type Server = Awaited<ReturnType<typeof startServer>>;
 type Models = { ollama: string };
 
 // Your settings, with stand-ins for a program of your own and, if asked, for the click detector and the models.
-function standIns(folder: string, detector: boolean, models?: Models) {
+function standIns(folder: string, detector: boolean, trainer: string, models?: Models) {
   const file = resolve(ROOT, process.env.CHATSWORTH_CONFIG ?? "chatsworth.config.json");
   const settings = existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) : {};
   const own = join(folder, "config.json");
@@ -39,7 +39,8 @@ function standIns(folder: string, detector: boolean, models?: Models) {
     base: { url: models.ollama, model: "stand-in" },
     smart: { model: "opus" },
   };
-  const all = { ...settings, keepMisses: true, tools: [tasks], clicks, ...thinking };
+  const samples = { sounds: ["lip pop"], seconds: 3, trainer };
+  const all = { ...settings, keepMisses: true, tools: [tasks], clicks, samples, ...thinking };
   writeFileSync(own, JSON.stringify(all));
   return own;
 }
@@ -49,11 +50,13 @@ export async function startServer({
   detector = false,
   port = PORT,
   models = undefined as Models | undefined,
+  trainer = "",
 } = {}) {
   const folder = mkdtempSync(join(tmpdir(), "chatsworth-"));
   const notes = join(folder, "notes.jsonl");
   const log = join(folder, "log.jsonl");
   const records = join(folder, "records.jsonl");
+  const samples = join(folder, "samples");
   const name = process.env.CHATSWORTH_BACKEND ?? "bun";
   const [command, ...args] = BACKENDS[name] ?? [];
   if (!command) throw new Error(`no backend named "${name}"`);
@@ -61,13 +64,14 @@ export async function startServer({
     cwd: ROOT,
     env: {
       ...process.env,
-      CHATSWORTH_CONFIG: standIns(folder, detector, models),
+      CHATSWORTH_CONFIG: standIns(folder, detector, trainer, models),
       CHATSWORTH_PORT: port,
       CHATSWORTH_NOTES: notes,
       CHATSWORTH_PICKS: join(folder, "picks.json"),
       CHATSWORTH_LOG: log,
       CHATSWORTH_RECORDS: records,
       CHATSWORTH_MISSES: join(folder, "misses"),
+      CHATSWORTH_SAMPLES: samples,
     },
     stdio: ["ignore", "pipe", "inherit"],
   });
@@ -80,5 +84,5 @@ export async function startServer({
     });
   });
   const url = said.match(/open (\S+)/)?.[1] ?? "";
-  return { url, notes, log, records, child, stop: () => child.kill() };
+  return { url, notes, log, records, samples, child, stop: () => child.kill() };
 }
