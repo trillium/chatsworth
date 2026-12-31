@@ -14,6 +14,8 @@ The person hears what the functions answer, not your words. So always make the c
 const NUDGE =
   "You called no function. What they said is either something to keep, which needs record, or a question about what they have, which needs topics or read_topic. Make the call now.";
 
+const NOTHING = "Nothing was filed for that.";
+
 const ROUNDS = 3; // times a model may try again when its calls did not work
 const WAIT_MS = 60000; // for one answer, which the first time includes loading the model
 const TURNS = 4; // earlier things said that go along each time, with the calls they led to
@@ -40,7 +42,9 @@ const tools = named(BASE).map((fn) => ({
 const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
 // A model that can't make a call often writes it out as its answer instead.
 const writtenOut = (content: string) =>
-  /<tool_call>|^\s*(```(json)?\s*)?\{\s*"(name|function|tool)"\s*:/.test(content);
+  /<tool_call>|<invoke\b|<parameter\b|^\s*(```(json)?\s*)?\{\s*"(name|function|tool)"\s*:/.test(
+    content,
+  );
 const argsOf = (given: unknown) => {
   if (typeof given !== "string") return given;
   try {
@@ -180,7 +184,7 @@ export function makeBase(wanted: {
     });
     made = [];
     const words = await other.reply(text);
-    return spoken(made) || words;
+    return spoken(made) || (writtenOut(words) ? NOTHING : words);
   }
 
   async function answer(text: string) {
@@ -198,7 +202,7 @@ export function makeBase(wanted: {
     if (made.some((one) => one.ok)) return spoken(made);
     watch({ title: "The local model called nothing that worked", text: "Claude takes this one." });
     state({ phase: "asked", detail: "The local model called nothing. Claude takes this one." });
-    return standIn(text).catch(() => "Nothing was filed for that.");
+    return standIn(text).catch(() => NOTHING);
   }
 
   return {

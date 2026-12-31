@@ -7,8 +7,11 @@ const flag = (name: string) => process.argv[process.argv.indexOf(name) + 1] ?? "
 const model = flag("--model");
 const instructions = flag("--system-prompt");
 const allowed = process.argv.includes("--allowedTools") ? flag("--allowedTools").split(",") : [];
+// Like Claude Code, it opens no door in safe mode, whatever the command line names.
 const servers: Record<string, { command: string; args: string[]; env: Record<string, string> }> =
-  process.argv.includes("--mcp-config") ? JSON.parse(flag("--mcp-config")).mcpServers : {};
+  process.argv.includes("--mcp-config") && !process.argv.includes("--safe-mode")
+    ? JSON.parse(flag("--mcp-config")).mcpServers
+    : {};
 const [name = "", door] = Object.entries(servers)[0] ?? [];
 
 const print = (line: object) => console.log(JSON.stringify(line));

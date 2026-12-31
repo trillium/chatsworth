@@ -117,6 +117,10 @@ const pick = (models: string[], wanted?: string) =>
 
 // One Claude Code process per call: it keeps the conversation. No tools and nothing saved. Its only connector is the
 // door to this page's functions, and only when it was given some to call.
+// Safe mode turns off every connector, the door on the command line too. So a brain with functions runs without
+// it, and with each thing safe mode would have kept out turned off by name: tools, settings, other connectors,
+// skills and commands, and Claude Code's own memory of the folder.
+const NOTHING_ELSE = ["--tools", "", "--strict-mcp-config", "--setting-sources", ""];
 /** The parts read here of what Claude Code prints, one JSON object per line. */
 type ClaudeLine = {
   type?: string;
@@ -177,13 +181,9 @@ function claude(
     : [];
   const args = [
     "-p",
-    "--safe-mode",
-    "--tools",
-    "",
-    "--strict-mcp-config",
+    ...(functions.length ? ["--disable-slash-commands"] : ["--safe-mode"]),
+    ...NOTHING_ELSE,
     ...calls,
-    "--setting-sources",
-    "",
     "--no-session-persistence",
     "--model",
     m,
@@ -198,6 +198,7 @@ function claude(
   ];
   const child = spawn(config.claude.command, args, {
     cwd: config.workspace,
+    env: functions.length ? { ...process.env, CLAUDE_CODE_DISABLE_AUTO_MEMORY: "1" } : process.env,
     stdio: ["pipe", "pipe", "pipe"],
   });
   let closing = false;

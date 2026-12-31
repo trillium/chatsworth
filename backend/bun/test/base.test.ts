@@ -30,7 +30,11 @@ beforeEach(() => {
 });
 
 /** A base brain on a stand-in local model, with what it called and how often the other brain was made. */
-function base(answer?: Parameters<typeof standInOllama>[0], waitMs?: number) {
+function base(
+  answer?: Parameters<typeof standInOllama>[0],
+  waitMs?: number,
+  otherSays = (text: string) => `The other one heard: ${text}`,
+) {
   const ollama = standInOllama(answer);
   const called: Called[] = [];
   const seen: string[] = [];
@@ -38,7 +42,7 @@ function base(answer?: Parameters<typeof standInOllama>[0], waitMs?: number) {
   const other: Brain = {
     label: "the other one",
     context: [],
-    reply: async (text) => `The other one heard: ${text}`,
+    reply: async (text) => otherSays(text),
     close() {},
   };
   const brain = makeBase({
@@ -189,6 +193,17 @@ test("a call written out as words is no call, so Claude takes over", async () =>
   );
   expect(fellBack()).toBe(1);
   expect(readKept()).toEqual([]);
+});
+
+test("a call that Claude writes out as words is not read out", async () => {
+  const written =
+    '<invoke name="record">\n<parameter name="text">Buy seeds.</parameter>\n</invoke>';
+  const noTools = () => ({ error: "stand-in does not support tools" });
+  const { brain } = base(noTools, undefined, () => written);
+  expect(await brain.reply("Buy seeds.")).toBe(
+    "The local model did not manage, so Claude is filing from now on. Nothing was filed for that.",
+  );
+  expect(await brain.reply("And soil.")).toBe("Nothing was filed for that.");
 });
 
 test("a model that gives no answer in time hands over too", async () => {
