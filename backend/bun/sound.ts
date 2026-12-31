@@ -55,8 +55,9 @@ export function makeSound(out: (pcm: Buffer) => void) {
     return piece;
   }
   function run() {
-    until = Math.max(until, Date.now());
-    while (until < Date.now() + AHEAD && (waiting.length || tones.length)) {
+    const now = Date.now(); // read once: time that passes while this sends must not add a piece
+    until = Math.max(until, now);
+    while (until < now + AHEAD && (waiting.length || tones.length)) {
       const piece = take();
       until += piece.length / PER_MS;
       out(piece);

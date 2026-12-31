@@ -37,6 +37,7 @@ import { BREAK, inParts } from "./parts.ts";
 import { picks } from "./picks.ts";
 import { plannerStart } from "./planner.ts";
 import { INBOX } from "./records.ts";
+import { isSample, makeSampling, samplesFor } from "./samples/in-call.ts";
 import type { LocalSpeechServer } from "./speech/server.ts";
 import type { OpenSocket, VoiceEvents, VoiceSession } from "./speech/session.ts";
 import { openLocalVoice } from "./speech/voice.ts";
@@ -46,7 +47,8 @@ import { details, type Found, type Item, use } from "./tools.ts";
 
 const FORMAT = `Split your reply into short parts with ${BREAK} between them, like this: first part ${BREAK} second part ${BREAK} third part. Each part is one or two spoken sentences that make sense alone, so never break in the middle of a sentence. The person hears the first part, then asks for each next one, so put the answer first and what matters less later. Use one part when that is enough, and never more than six. Never mention the parts or the marks.`;
 const ECHO_MS = 1500;
-const isCommand = (text: string) => Boolean(commandFor(text) ?? talon.match(text));
+const isCommand = (text: string) =>
+  Boolean(commandFor(text) ?? samplesFor(text) ?? talon.match(text));
 const NOTE_MS = 2500; // a pause this long ends a spoken note
 const s1 = (ms: number) => `${(ms / 1000).toFixed(1)} s`;
 const spokenSeconds = (ms: number) => `${(ms / 1000).toFixed(1)} seconds`;
@@ -274,7 +276,7 @@ export function call(browser: WebSocket, speech: LocalSpeechServer, app?: App) {
     // The voice session decides next, in the same moment, whether these words count.
     setImmediate(() => {
       if (utter === turn) utter = undefined;
-      if (handled) return;
+      if (handled || sampling.on()) return;
       const why = meaningful(text)
         ? "It sounded like the voice hearing itself."
         : "There was no real word in it.";
@@ -361,6 +363,24 @@ export function call(browser: WebSocket, speech: LocalSpeechServer, app?: App) {
   };
 
   const tone = (kind: Tone) => send({ t: "tone", kind });
+  /** Rounds of sound samples, which take the microphone while they go on. */
+  const sampling = makeSampling({
+    tell: (text) => tell({ u: 0, start: Date.now(), ran: {} }, text),
+    play(pcm) {
+      soundUntil = Math.max(soundUntil, Date.now()) + pcm.length / 48;
+      browser.send(pcm);
+    },
+    hush: () => shush(),
+    clear() {
+      settle();
+      queue.length = 0;
+      if (running) dropping = brain?.turn;
+    },
+    voice: () => voicing(),
+    writing: () => Boolean(utter),
+    tone,
+    send,
+  });
   /** When a part has been read and another waits, or is still being written. */
   const moreToHear = () => {
     if (last && !last.all && (last.at + 1 < last.parts.length || last.coming)) tone("more");
@@ -731,6 +751,7 @@ export function call(browser: WebSocket, speech: LocalSpeechServer, app?: App) {
     });
     settle();
     if (command.id.startsWith("agent ")) return agent(turn, command);
+    if (isSample(command)) return sampling.obey(command);
     if ("call" in command) return void runTalon(turn, command as TalonCommand);
     const tool = config.tools[Number(command.id.match(/^tool (\d+)$/)?.[1])];
     if (tool) return void runTool(turn, tool);
@@ -1073,13 +1094,17 @@ export function call(browser: WebSocket, speech: LocalSpeechServer, app?: App) {
     });
     answered(turn, text, speak !== false);
   }
-  // Whether you or the voice are talking, or about to.
-  function talking() {
+  // Whether the voice is still to be heard.
+  function voicing() {
     const now = Date.now();
     const making = mouth && (mouth.begun ? mouth.sentences < mouth.begun : now - mouth.at < 5000);
-    const you = utter && now - utter.start < 30000;
-    const playing = now < Math.max(soundUntil, replayUntil) + 300;
-    return Boolean(making || you || playing || noting || clicks?.state() === "dictating");
+    return Boolean(making) || now < Math.max(soundUntil, replayUntil) + 300;
+  }
+  // Whether you or the voice are talking, or about to.
+  function talking() {
+    const you = utter && Date.now() - utter.start < 30000;
+    const busy = noting || sampling.on() || clicks?.state() === "dictating";
+    return Boolean(voicing() || you || busy);
   }
   // Reads the next answer out once it is quiet.
   function readAnswer() {
@@ -1149,12 +1174,23 @@ export function call(browser: WebSocket, speech: LocalSpeechServer, app?: App) {
       if (browser.readyState === 1) browser.send(pcm);
     },
     cut() {
-      if (strict) held = true;
+      if (strict && !sampling.on()) held = true;
       else shush();
     }, // in Deterministic, only a real command stops the voice
     work(request) {
       if (!handled) return; // an echo of a replay
       const turn = utter ?? newUtterance();
+      if (
+        commandFor(request.request)?.id !== "end" &&
+        sampling.takes(request.request, turn.start)
+      ) {
+        held = false;
+        return packet(turn, "noted", {
+          title: "Part of a sample",
+          text: request.request,
+          facts: [["Sent to a model", "No"]],
+        });
+      }
       if (!clicks?.dictates) return route(request.request, turn);
       held = false;
       packet(turn, "noted", {
@@ -1174,7 +1210,7 @@ export function call(browser: WebSocket, speech: LocalSpeechServer, app?: App) {
   // Words that count: a command, a note, or something for the brain.
   function route(said: string, turn: Turn, submitted = false) {
     looking = undefined;
-    const match = commandFor(said) ?? agentFor(said) ?? talon.match(said); // the page's own words come first
+    const match = commandFor(said) ?? samplesFor(said) ?? agentFor(said) ?? talon.match(said); // the page's own words come first
     void talon.refresh(30000); // so an edit to a .talon file is picked up
     const command = match?.needs && !last?.list ? undefined : match;
     const over = held;
@@ -1273,6 +1309,7 @@ export function call(browser: WebSocket, speech: LocalSpeechServer, app?: App) {
   }
   function end() {
     closeNote(true);
+    sampling.stop();
     clearTimeout(answerTimer);
     answers = [];
     clicks?.close();
@@ -1352,6 +1389,11 @@ export function call(browser: WebSocket, speech: LocalSpeechServer, app?: App) {
 
   browser.on("message", (data, binary) => {
     if (binary) misses?.audio(data as Buffer);
+    if (binary && sampling.on()) {
+      // A detector would take the sounds of a round for clicks. The words are still heard, so that they can end it.
+      sampling.audio(data as Buffer);
+      return session?.sendAudio(data as Buffer);
+    }
     if (binary) return clicks ? clicks.audio(data as Buffer) : session?.sendAudio(data as Buffer);
     let m: ToServer;
     try {
@@ -1361,10 +1403,11 @@ export function call(browser: WebSocket, speech: LocalSpeechServer, app?: App) {
     }
     if (m.t === "start") void start(m);
     if (m.t === "stop") end();
-    if (m.t === "go") tapped(m.i);
+    if (m.t === "sample" && session) sampling.press(m);
+    if (m.t === "go" && !sampling.on()) tapped(m.i);
     if (m.t === "strict" && brain) setStrict(Boolean(m.on), m.brain);
     if (m.t === "use" && brain) pick(m.brain, m.model);
-    if (m.t === "press") {
+    if (m.t === "press" && !sampling.on()) {
       misses?.followed({ button: m.do }, true);
       clicks?.press(m.do);
     }

@@ -1,90 +1,17 @@
 // Whole calls with no browser: speaks to the server and checks what comes back.
-// bun e2e/calls.ts [echo] [parts] [back] [strict] [notes] [tools] [outside] [tiny] [levels]
+// bun e2e/calls.ts [echo] [parts] [back] [strict] [notes] [tools] [outside] [tiny] [levels] [samples]
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import WebSocket from "ws";
 import { standInOllama } from "../backend/bun/test/stand-ins/ollama.ts";
-import type { Answerer, Packet, Stage, ToPage, ToServer } from "../contract/messages.ts";
-import { makeAudio, wavOf } from "./audio.ts";
+import type { Answerer, ToPage } from "../contract/messages.ts";
+import { makeAudio } from "./audio.ts";
+import { dial, isPacket } from "./dial.ts";
 import { holdCall, pick } from "./outside.ts";
+import { samples } from "./samples.ts";
 import { type Server, startServer } from "./server.ts";
 
-const PIECE = 3200; // a tenth of a second
-const soundOf = (name: string) => readFileSync(wavOf(name)).subarray(44);
-
-const isPacket = (m: ToPage): m is Packet => m.t === "packet" && !m.live;
-const told = (seen: ToPage[]) =>
-  seen
-    .filter(isPacket)
-    .slice(-5)
-    .map((m) => `${m.title}: ${m.text ?? ""}`)
-    .join(" | ");
-
-async function dial(url: string, brain: Answerer, model?: string, chat?: string) {
-  const socket = new WebSocket(`${url.replace(/^http/, "ws")}call`);
-  const seen: ToPage[] = [];
-  const waiting = new Set<() => void>();
-  let queue: Buffer = Buffer.alloc(0);
-  let sound = 0;
-  let from = 0;
-  const send = (m: ToServer) => socket.send(JSON.stringify(m));
-  socket.on("message", (data: Buffer, binary) => {
-    if (binary) {
-      sound += data.length;
-      return;
-    }
-    seen.push(JSON.parse(String(data)));
-    for (const look of waiting) look();
-  });
-  // The next message that fits, after the last one asked for.
-  const until = (what: string, fits: (m: ToPage) => boolean, seconds = 40) =>
-    new Promise<ToPage>((resolve, reject) => {
-      const late = () => reject(new Error(`no ${what}, after ${told(seen)}`));
-      const timer = setTimeout(late, seconds * 1000);
-      const look = () => {
-        const i = seen.findIndex((m, n) => n >= from && fits(m));
-        if (i < 0) return;
-        from = i + 1;
-        clearTimeout(timer);
-        waiting.delete(look);
-        resolve(seen[i]);
-      };
-      waiting.add(look);
-      look();
-    });
-  await new Promise<void>((resolve, reject) => {
-    socket.once("open", resolve);
-    socket.once("error", reject);
-  });
-  const instructions = "You are on a voice call. Answer in short spoken sentences.";
-  send({ t: "start", brain, model, instructions, chat });
-  await until("ready", (m) => m.t === "ready", 120);
-  const feed = setInterval(() => {
-    const piece = Buffer.alloc(PIECE);
-    queue.copy(piece, 0, 0, PIECE);
-    queue = queue.subarray(PIECE);
-    socket.send(piece);
-  }, 100);
-  return {
-    seen,
-    until,
-    packet: async (stage: Stage, seconds?: number) =>
-      (await until(stage, (m) => isPacket(m) && m.stage === stage, seconds)) as Packet,
-    say: (name: string) => {
-      queue = Buffer.concat([queue, soundOf(name)]);
-    },
-    send,
-    tap: (i: number) => send({ t: "go", i }),
-    pause: (seconds: number) => new Promise((resolve) => setTimeout(resolve, seconds * 1000)),
-    seconds: () => sound / 48000,
-    hangUp: () => {
-      clearInterval(feed);
-      socket.close();
-    },
-  };
-}
-
 const CALLS: Record<string, (server: Server) => Promise<void>> = {
+  samples,
   async echo({ url }) {
     const call = await dial(url, "echo");
     call.say("question");

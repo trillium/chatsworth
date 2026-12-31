@@ -15,6 +15,8 @@ import { readClip, readMisses } from "./misses.ts";
 import { KINDS, readNotes } from "./notes.ts";
 import { answer, watch } from "./outside.ts";
 import { share } from "./picks.ts";
+import { answerSamples } from "./samples/http.ts";
+import { SAMPLES } from "./samples/words.ts";
 import { localSpeechServer } from "./speech/server.ts";
 import { style } from "./styles.ts";
 import { talon } from "./talon.ts";
@@ -63,7 +65,7 @@ function handle(request: IncomingMessage, response: ServerResponse) {
   }
   if (path === "/commands.json") {
     const yours = talon.commands().map(({ id, say, does }) => ({ id, say, does }));
-    return json(response, [...COMMANDS, ...AGENT, ...yours]);
+    return json(response, [...COMMANDS, ...SAMPLES, ...AGENT, ...yours]);
   }
   if (path === "/style.css") {
     const type = { "content-type": "text/css; charset=utf-8", "cache-control": "no-store" };
@@ -73,6 +75,7 @@ function handle(request: IncomingMessage, response: ServerResponse) {
     );
     return;
   }
+  if (answerSamples(path, request, response)) return;
   if (path === "/clicks.json") return json(response, CLICKS);
   if (globalThis.codemap?.answer(path, request, response)) return; // the code map, when it is switched on
   const file = PAGES.get(path);
