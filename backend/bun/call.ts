@@ -1075,7 +1075,7 @@ export function call(browser: WebSocket, speech: LocalSpeechServer, app?: App) {
     work(request) {
       if (!handled) return; // an echo of a replay
       const turn = utter ?? newUtterance();
-      if (!clicks) return route(request.request, turn);
+      if (!clicks?.dictates) return route(request.request, turn);
       held = false;
       packet(turn, "noted", {
         title: "Added to the draft",
@@ -1141,7 +1141,7 @@ export function call(browser: WebSocket, speech: LocalSpeechServer, app?: App) {
     turn.end = turn.stopped = turn.start;
     return turn;
   }
-  function step(id: "next" | "previous") {
+  function step(id: "next" | "previous" | "repeat") {
     const command = COMMANDS.find((c) => c.id === id);
     if (!last || !command) return;
     shush();
@@ -1164,6 +1164,7 @@ export function call(browser: WebSocket, speech: LocalSpeechServer, app?: App) {
     },
     next: () => step("next"),
     previous: () => step("previous"),
+    repeat: () => step("repeat"),
   };
 
   // The page went away. Its chat waits, unless a reply was still being written.
@@ -1232,8 +1233,10 @@ export function call(browser: WebSocket, speech: LocalSpeechServer, app?: App) {
         () => ({ brain: strict ? "strict" : choice.brain, model: choice.model, listen }),
         () => send({ t: "miss" }),
       );
-      if (m.listen === "clicks")
+      const dictates = m.listen === "clicks";
+      if (dictates || config.clicks.command.length)
         clicks = makeClicks({
+          dictates,
           send,
           act: byClick,
           speak: (pcm) => opened.sendAudio(pcm),

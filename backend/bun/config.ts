@@ -60,7 +60,7 @@ export const config = {
     sounds: {
       start: ["cluck"],
       stop: ["tongue-click"],
-      back: ["lip-pop"],
+      repeat: ["lip-pop"],
       ...given.clicks?.sounds,
     },
   },

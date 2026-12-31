@@ -73,7 +73,9 @@ settings. It gets the microphone's sound on standard input, as 16 kHz 16-bit mon
 ```
 
 `t` is the second of sound it was heard at. Use `near` in place of `sound` for one that was almost clear enough. `power`
-and `prob` are only shown. `clicks.sounds` says which names start, stop and go back. The Sounds tab
+and `prob` are only shown. `clicks.sounds` says which names start, stop and repeat. In a reply, the stop sound plays the
+next part, the start sound the part before, and the repeat sound the same part again, hands-free too. With a detector named,
+the microphone is opened without its echo, noise and loudness filters. The Sounds tab
 shows what each one does, and lights up as it is heard.
 
 ## Programs of your own

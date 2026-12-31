@@ -11,7 +11,15 @@ import type {
   ToServer,
 } from "../../contract/messages.ts";
 import { TONES, toneFor } from "../../contract/tones.ts";
-import { connectWords, showClicks, showNoise, showWords, words, wordsBox } from "./clicks.ts";
+import {
+  connectWords,
+  listensForSounds,
+  showClicks,
+  showNoise,
+  showWords,
+  words,
+  wordsBox,
+} from "./clicks.ts";
 import { $, el } from "./dom.ts";
 import { signal, signalOf } from "./effects.ts";
 import { callStarted, filesTab, turnLost } from "./files.ts";
@@ -509,7 +517,8 @@ function micLevel(level: number) {
 async function start() {
   go.disabled = true;
   joined.stand();
-  await Promise.all([picks.known, listed.catch(() => {})]); // or a call could begin with the wrong picks
+  // Or a call could begin with the wrong picks, or with filters that wipe out your sounds.
+  const [, , sounds] = await Promise.all([picks.known, listed.catch(() => {}), listensForSounds]);
   chat = recall("chat", "");
   carrying = chat !== "";
   if (!carrying) {
@@ -523,8 +532,8 @@ async function start() {
     const { audioSession } = navigator as { audioSession?: { type: string } };
     if (audioSession) audioSession.type = "play-and-record"; // iPhone: hear and speak at once
     audio = new AudioContext();
-    const clean = !byClick(); // filters made for speech can wipe a click out
-    clicking = !clean;
+    clicking = byClick();
+    const clean = !clicking && !sounds; // filters made for speech can wipe a click out
     const draft = clicking && carrying ? words() : "";
     showWords(draft);
     wordsBox(live, clicking);

@@ -19,7 +19,9 @@ const HINTS: Record<ClickState, string> = {
   dictating: "Press Stop when you are done.",
   review: "Submit it, add to it, or edit it here.",
 };
-void readSounds().then((detector) => {
+/** Whether the server has a detector, so that sounds are listened for. */
+export const listensForSounds = readSounds().catch(() => false);
+void listensForSounds.then((detector) => {
   if (!detector) return;
   const [start, stop] = [nameFor("start"), nameFor("stop")];
   HINTS.idle = `${start} twice to start.`;

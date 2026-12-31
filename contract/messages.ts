@@ -219,9 +219,9 @@ export type NoteList = {
 
 /** Talking with clicks: where you are, what can be done there, and the sound for each part you play. */
 export type ClickState = "idle" | "dictating" | "review";
-export type ClickAct = "start" | "stop" | "submit" | "next" | "previous";
+export type ClickAct = "start" | "stop" | "submit" | "next" | "previous" | "repeat";
 /** The names that the detector gives a sound. The first is the one shown. */
-export type Sounds = { start: string[]; stop: string[]; back: string[] };
+export type Sounds = { start: string[]; stop: string[]; repeat: string[] };
 /** What the page is told of it: whether sounds are listened for, and which. */
 export type ClickSetup = { detector: boolean; sounds: Sounds };
 

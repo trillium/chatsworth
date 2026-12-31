@@ -5,6 +5,7 @@ import type WebSocket from "ws";
 import type { FromApp, ToApp, ToPage, ToServer, ToWatcher } from "../../contract/messages.ts";
 import { toneFor } from "../../contract/tones.ts";
 import { call } from "./call.ts";
+import { config } from "./config.ts";
 import { makePast } from "./past.ts";
 import { picks } from "./picks.ts";
 import { makeSound } from "./sound.ts";
@@ -90,8 +91,11 @@ function begin(app: WebSocket, speech: LocalSpeechServer) {
     if (m.t === "ready") m.listen = listen;
     past.add(m);
     if (current === held) tellAll(m);
-    // A filter made for speech can wipe a click out.
-    if (m.t === "ready") send({ type: "ready", filter: listen !== "clicks" });
+    // A filter made for speech can wipe a click out, so none is asked for where sounds are listened for.
+    if (m.t === "ready") {
+      const filter = listen !== "clicks" && !config.clicks.command.length;
+      send({ type: "ready", filter });
+    }
     if (m.t === "heard") send({ type: "heard", text: m.text });
     if (m.t === "cut") {
       sound.cut();

@@ -8,7 +8,7 @@ import { roleOf } from "./sounds.ts";
 const WHEN = {
   "sound-start": "Your start sound",
   "sound-stop": "Your stop sound",
-  "sound-back": "Your back sound",
+  "sound-repeat": "Your repeat sound",
   "sound-almost": "A sound that was almost clear",
   listening: "It starts listening",
   heard: "It heard your words",

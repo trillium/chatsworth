@@ -1,8 +1,9 @@
-// Talking with clicks: words are heard only between one sound and the next, and wait as a draft until you submit them.
+// Sounds from your mouth. They move between the parts of a reply. Talking with clicks, words are also heard only
+// between one sound and the next, and wait as a draft until you submit them.
 import { appendFileSync, mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import type { ClickAct, ToPage } from "../../contract/messages.ts";
-import { makeRules } from "./click-rules.ts";
+import { makeRules, PAIR } from "./click-rules.ts";
 import { config } from "./config.ts";
 import { type Heard, openDetector } from "./detector.ts";
 
@@ -11,11 +12,19 @@ const TAIL = 0.4; // seconds after a sound in which an "almost" is only its end
 
 type Options = {
   send: (m: ToPage) => void;
+  /** Whether words wait for a start sound. If not, they are heard all the time and sounds only move about. */
+  dictates: boolean;
   /** Sound to write down. */
   speak: (pcm: Buffer) => void;
   /** Whether words are still being written down. */
   busy: () => boolean;
-  act: { start(): void; submit(text: string): void; next(): void; previous(): void };
+  act: {
+    start(): void;
+    submit(text: string): void;
+    next(): void;
+    previous(): void;
+    repeat(): void;
+  };
   /** Words that were waiting when the page went away. */
   draft: string;
   /** How much louder the detector hears the microphone. */
@@ -26,8 +35,9 @@ type Options = {
 };
 
 export function makeClicks(options: Options) {
-  const { send, speak, busy, act, boost, counted, almost } = options;
-  const rules = makeRules(config.clicks.sounds, options.draft ? "review" : "idle");
+  const { send, speak, busy, act, boost, counted, almost, dictates } = options;
+  const from = dictates && options.draft ? "review" : "idle";
+  const rules = makeRules(config.clicks.sounds, from, dictates);
   let lastAt = Number.NEGATIVE_INFINITY;
   let draft = options.draft ? [options.draft] : [];
   let kept: Buffer[] = [];
@@ -35,8 +45,11 @@ export function makeClicks(options: Options) {
   let submitNext = false; // and go out as soon as they are
   let timer: NodeJS.Timeout | undefined;
   let doubt: NodeJS.Timeout | undefined;
+  let back: NodeJS.Timeout | undefined; // going back waits, since a second sound may follow
 
-  const show = () => send({ t: "clicks", state: rules.state(), draft: draft.join(" "), writing });
+  const show = () => {
+    if (dictates) send({ t: "clicks", state: rules.state(), draft: draft.join(" "), writing });
+  };
 
   function submit() {
     submitNext = writing;
@@ -65,8 +78,15 @@ export function makeClicks(options: Options) {
 
   function run(name: ClickAct) {
     kept = kept.map((pcm) => Buffer.alloc(pcm.length)); // the click itself is never written down
-    if (name === "next" || name === "previous") return act[name]();
+    if (name === "next" || name === "repeat") return act[name]();
+    if (name === "previous") {
+      clearTimeout(back);
+      if (dictates) back = setTimeout(act.previous, PAIR * 1000 + 100);
+      else act.previous();
+      return;
+    }
     if (name === "start") {
+      clearTimeout(back); // it was the first of the pair, and not a step back
       submitNext = false;
       act.start(); // first, since it silences what is playing
     }
@@ -103,9 +123,12 @@ export function makeClicks(options: Options) {
   show();
 
   return {
+    dictates,
     state: rules.state,
     audio(pcm: Buffer) {
       detector?.hear(pcm, boost);
+      // Hands-free, your words go on untouched and undelayed, since a detector can take a word for a sound.
+      if (!dictates) return speak(pcm);
       kept.push(rules.state() === "dictating" ? pcm : Buffer.alloc(pcm.length));
       for (const ready of kept.splice(0, Math.max(0, kept.length - HOLD))) speak(ready);
     },
@@ -132,6 +155,7 @@ export function makeClicks(options: Options) {
     close() {
       clearTimeout(timer);
       clearTimeout(doubt);
+      clearTimeout(back);
       detector?.close();
     },
   };

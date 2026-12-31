@@ -26,7 +26,7 @@
     "sounds": {
       "start": ["cluck"],
       "stop": ["tongue-click"],
-      "back": ["lip-pop"]
+      "repeat": ["lip-pop"]
     }
   },
   "talon": {
