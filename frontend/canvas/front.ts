@@ -77,7 +77,7 @@ function draw() {
 }
 
 export const showFront = (then: () => void) =>
-  follow(["flow", "go"], () => {
+  follow(["flow", "earlier", "go"], () => {
     draw();
     then();
   });
