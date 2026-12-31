@@ -1,11 +1,12 @@
 // Whole calls with no browser: speaks to the server and checks what comes back.
-// bun e2e/calls.ts [echo] [parts] [back] [strict] [notes] [tools] [outside] [tiny]
+// bun e2e/calls.ts [echo] [parts] [back] [strict] [notes] [tools] [outside] [tiny] [levels]
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import WebSocket from "ws";
+import { standInOllama } from "../backend/bun/test/stand-ins/ollama.ts";
 import type { Answerer, Packet, Stage, ToPage, ToServer } from "../contract/messages.ts";
 import { makeAudio, wavOf } from "./audio.ts";
-import { holdCall } from "./outside.ts";
+import { holdCall, pick } from "./outside.ts";
 import { type Server, startServer } from "./server.ts";
 
 const PIECE = 3200; // a tenth of a second
@@ -220,7 +221,8 @@ const CALLS: Record<string, (server: Server) => Promise<void>> = {
     call.say("question");
     const asked = await call.until("work");
     assert.match(asked.request, /cat/i);
-    assert.equal(call.seconds(), 0);
+    // Only tones so far: the call is on, and your words were taken.
+    assert.ok(call.seconds() < 1);
     call.send({ type: "result", id: asked.id, text: "Ash is one. Smoke too. Pebble is a third." });
     await call.until("said", /Ash/);
     await call.until("said", /Smoke/);
@@ -241,10 +243,9 @@ const CALLS: Record<string, (server: Server) => Promise<void>> = {
     call.say("end");
     await call.until("end");
 
-    // Only commands, by clicks, as the page can ask for. Its tone comes as sound.
+    // Only commands, by clicks, as you can pick on any page. Its tone comes as sound.
     const page = await holdCall.watch(url);
-    page.send({ t: "settings", settings: { brain: "strict", listen: "clicks" } });
-    await page.until("settings", (m) => m.settings.brain === "strict");
+    await pick(url, { brain: "strict", listen: "clicks" });
     const strict = await holdCall(url);
     assert.equal(strict.filter, false);
     await page.until("joined", (m) => m.on);
@@ -263,8 +264,87 @@ const CALLS: Record<string, (server: Server) => Promise<void>> = {
     page.send({ t: "stop" });
     await strict.until("end");
     await page.until("joined", (m) => !m.on);
-    page.send({ t: "settings", settings: { brain: "mate", listen: "open" } });
+    // Claude and its model, as picked on a page, answer the next call an app holds.
+    const picked = await pick(url, {
+      brain: "claude",
+      models: { claude: "haiku" },
+      listen: "open",
+    });
+    assert.equal(picked.models.claude, "haiku");
+    const haiku = await holdCall(url);
+    await page.until("brain", (m) => m.brain === "claude" && m.model === "haiku");
+    page.send({ t: "stop" });
+    await haiku.until("end");
     page.close();
+  },
+  // The levels, with stand-ins for the models: the speech is real, and so are the commands, the functions and the log.
+  async levels() {
+    const ollama = standInOllama();
+    const server = await startServer({ port: "4412", models: { ollama: ollama.url } });
+    const lines = (file: string) =>
+      readFileSync(file, "utf8")
+        .trim()
+        .split("\n")
+        .map((l) => JSON.parse(l));
+    const level = (brain: Answerer, model?: string) => (m: ToPage) =>
+      m.t === "brain" && m.brain === brain && (!model || m.model === model);
+    try {
+      const call = await dial(server.url, "strict");
+      call.say("base");
+      await call.until("the base level", level("base"));
+      await call.packet("played");
+      await call.pause(4);
+      call.say("question");
+      assert.equal((await call.packet("reply", 60)).text, "Filed under cats.");
+      const [kept] = lines(server.records);
+      assert.equal(kept.topic, "cats");
+      assert.match(kept.text, /small gray cat/i);
+      await call.packet("played");
+      await call.pause(4);
+      call.say("smart");
+      await call.until("the planner", level("claude", "opus"));
+      await call.packet("played");
+      assert.ok(call.seen.some((m) => m.t === "said" || (m.t === "packet" && m.stage === "sound")));
+      await call.pause(7);
+      call.say("long");
+      const sent = await call.until("words for the planner", (m) => m.t === "sent");
+      assert.match(
+        sent.t === "sent" ? sent.instructions : "",
+        /the person said: .*small gray cat/i,
+      );
+      assert.equal(sent.t === "sent" && sent.earlierTurns, 0);
+      assert.match((await call.packet("reply", 60)).text ?? "", /handed 1 turns of the log/);
+      await call.packet("played");
+      await call.pause(7);
+      call.say("look");
+      assert.match((await call.packet("reply", 60)).text ?? "", /places? in the log mention/);
+      const thought = call.seen.filter(isPacket).findLast((m) => m.stage === "brain");
+      assert.deepEqual(thought?.facts?.at(-1), ["Functions called", "search_log"]);
+      await call.packet("played");
+      await call.pause(8);
+      call.say("commands");
+      await call.until("only commands", level("strict"));
+      await call.packet("played");
+      await call.pause(4);
+      call.say("search");
+      assert.match((await call.packet("looked")).text ?? "", /^\d places? in the log mention/);
+      await call.packet("played");
+      await call.pause(9);
+      call.say("topics");
+      assert.equal((await call.packet("looked")).text, "1 topic: cats with 1.");
+      call.hangUp();
+      const log = lines(server.log);
+      const talk = log.filter((l) => l.who === "you" && l.kind === "talk");
+      assert.equal(talk.length, 3);
+      assert.ok(log.filter((l) => l.kind === "command").length >= 5);
+      const filed = log.find((l) => l.who === "voice" && l.called);
+      assert.equal(filed.text, "Filed under cats.");
+      assert.equal(filed.called[0].name, "record");
+      assert.equal(filed.u, talk[0].u);
+    } finally {
+      server.stop();
+      ollama.stop();
+    }
   },
   async tiny({ url }) {
     const call = await dial(url, "tiny");

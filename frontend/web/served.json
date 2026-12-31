@@ -1,6 +1,7 @@
 [
   "app.ts",
   "joined.ts",
+  "picks.ts",
   "../../contract/tones.ts",
   "dom.ts",
   "flow.ts",

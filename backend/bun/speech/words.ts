@@ -35,24 +35,32 @@ const stem = (word: string): string => word.replace(/['’]s$/, "").replace(/(?<
 
 /**
  * Whether `text` is the voice heard back: three words or more, most of them
- * among the words the voice said. Shorter replies ("yes", "no, stop") are the
- * person's, even when the voice used them.
+ * words the voice said, in the order it said them. Shorter replies ("yes",
+ * "no, stop") are the person's, even when the voice used them, and so is a
+ * sentence made of the voice's words in another order.
  */
 export function isEcho(text: string, said: readonly string[]): boolean {
   const words = wordsOf(text).map(stem);
   if (words.length < 3) return false;
-  const known = new Set(said.flatMap(wordsOf).map(stem));
-  const matched = new Set<number>();
-  for (const [index, word] of words.entries()) {
-    if (known.has(word)) matched.add(index);
-    // A compound the recognizer split ("sub agent" for "subagent").
-    const next = words[index + 1];
-    if (next !== undefined && known.has(stem(`${word}${next}`))) {
-      matched.add(index);
-      matched.add(index + 1);
+  const voice = said.flatMap(wordsOf).map(stem);
+  const need = Math.ceil(words.length * ECHO_SHARE);
+  const span = Math.ceil(words.length * 1.5); // room for words the recognizer missed
+  return voice.some((_, from) => inOrder(words, voice.slice(from, from + span)) >= need);
+}
+
+/** How many of `words` are found in `voice`, one after another. */
+function inOrder(words: readonly string[], voice: readonly string[]): number {
+  const most = words.map(() => new Array<number>(voice.length).fill(0));
+  const at = (i: number, j: number) => (i < 0 || j < 0 ? 0 : (most[i]?.[j] ?? 0));
+  for (const [i, word] of words.entries())
+    for (const [j, other] of voice.entries()) {
+      // A compound the recognizer split ("sub agent" for "subagent").
+      const joined = i > 0 && stem(`${words[i - 1]}${word}`) === other ? at(i - 2, j - 1) + 2 : 0;
+      const same = word === other ? at(i - 1, j - 1) + 1 : 0;
+      const row = most[i];
+      if (row) row[j] = Math.max(at(i - 1, j), at(i, j - 1), same, joined);
     }
-  }
-  return matched.size >= Math.ceil(words.length * ECHO_SHARE);
+  return at(words.length - 1, voice.length - 1);
 }
 
 /** The longest piece asked for at once; the server takes 2,000 characters. */

@@ -1,5 +1,7 @@
 // What the page and the server say to each other during a call.
 
+import type { Tone } from "./tones.ts";
+
 /** One hand-over in a call, drawn as an icon. */
 export type Stage =
   | "mic"
@@ -37,8 +39,11 @@ export type Packet = {
 /** What a brain is doing until its words come. */
 export type Phase = "line" | "loading" | "asked" | "reading" | "thinking" | "writing";
 
-/** "mate" is the first mate behind an app that holds the call, and is there only on such a call. */
-export type BrainId = "claude" | "local" | "tiny" | "mate" | "echo";
+/**
+ * "mate" is the first mate behind an app that holds the call, and is there only on such a call.
+ * "base" files what you say, by calling functions.
+ */
+export type BrainId = "claude" | "base" | "local" | "tiny" | "mate" | "echo";
 /** What answers: a brain, or in Deterministic nothing but the listed commands. */
 export type Answerer = BrainId | "strict";
 export type Brains = Record<BrainId, { name: string; models: string[]; marks?: boolean }>;
@@ -71,13 +76,19 @@ export type LoadNow = {
 
 export type Voices = { talk: string; rule: string };
 
-/** How a call that another app holds begins. */
-export type OutsideSettings = {
-  brain: "mate" | "strict";
+/** Your picks, which the server keeps: the same on every page, and how a call that another app holds begins. */
+export type Picks = {
+  /** Absent until you pick: a page's own call then asks Claude, and an app's call its first mate. */
+  brain?: Answerer;
+  /** The model picked for each brain that has some. */
+  models: Partial<Record<BrainId, string>>;
   listen: "open" | "clicks";
   boost: number;
   voices: Voices;
+  instructions: string;
 };
+/** Both ways on `/picks`. A page sends only what changed, and the server tells every page all of it. */
+export type PicksMessage = { t: "picks"; picks: Picks };
 
 export type ToPage =
   | Packet
@@ -116,7 +127,7 @@ export type ToPage =
     }
   | { t: "sound"; n: number; ms: number }
   | { t: "heard" | "said"; text: string }
-  | { t: "tone"; kind?: ClickAct }
+  | { t: "tone"; kind?: ClickAct | Tone }
   | { t: "clicks"; state: ClickState; draft: string; writing: boolean }
   | { t: "noise"; name: string; near: boolean; power?: number; prob?: number; did?: ClickAct }
   | { t: "cut" | "noted" | "miss" | "ended" };
@@ -124,7 +135,6 @@ export type ToPage =
 /** What a page hears that is in no call of its own. In a call that another app holds, all of `ToPage` as well. */
 export type ToWatcher =
   | { t: "joined"; on: boolean }
-  | { t: "settings"; settings: OutsideSettings }
   | { t: "level"; level: number }
   /** `ago` is how many milliseconds ago it happened, when that was before the page joined. */
   | (ToPage & { ago?: number });
@@ -214,9 +224,9 @@ export type NoteList = {
 
 /** Talking with clicks: where you are, what can be done there, and the sound for each part you play. */
 export type ClickState = "idle" | "dictating" | "review";
-export type ClickAct = "start" | "stop" | "submit" | "next" | "previous";
+export type ClickAct = "start" | "stop" | "submit" | "next" | "previous" | "repeat";
 /** The names that the detector gives a sound. The first is the one shown. */
-export type Sounds = { start: string[]; stop: string[]; back: string[] };
+export type Sounds = { start: string[]; stop: string[]; repeat: string[] };
 /** What the page is told of it: whether sounds are listened for, and which. */
 export type ClickSetup = { detector: boolean; sounds: Sounds };
 

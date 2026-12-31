@@ -21,12 +21,21 @@
     "ssh": "second-computer",
     "models": ["qwen2.5:0.5b"]
   },
+  "base": {
+    "url": "http://127.0.0.1:11434",
+    "model": "qwen3-coder:30b",
+    "fallback": "haiku"
+  },
+  "smart": {
+    "model": "opus",
+    "turns": 6
+  },
   "clicks": {
     "command": ["/path/to/detector", "--your", "options"],
     "sounds": {
       "start": ["cluck"],
       "stop": ["tongue-click"],
-      "back": ["lip-pop"]
+      "repeat": ["lip-pop"]
     }
   },
   "talon": {

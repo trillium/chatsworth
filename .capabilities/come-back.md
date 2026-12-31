@@ -6,7 +6,7 @@ A locked phone or a reload does not lose your place.
 
 ## Behavior
 
-1. The browser keeps your choices, the open tab, a draft and what was said.
+1. The browser keeps the open tab, a draft and what was said; your picks come from the server.
 2. A call that was cut off goes on within the hour.
 3. The same chat is kept for a quarter of an hour.
 

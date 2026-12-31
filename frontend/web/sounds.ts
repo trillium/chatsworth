@@ -4,18 +4,19 @@ import { $, el } from "./dom.ts";
 import { icon } from "./icons.ts";
 
 type Role = keyof Sounds;
-const PICTURES: Record<Role, string> = { start: "bird", stop: "click", back: "pop" };
+const PICTURES: Record<Role, string> = { start: "bird", stop: "click", repeat: "pop" };
 const DOES: Record<Role, [when: string, does: string][]> = {
   start: [
-    ["Waiting", "twice. Start listening. If the voice is reading, it stops."],
-    ["Draft", "twice. Listen again, and add to the draft."],
+    ["Reply", "once. Play the part before."],
+    ["Waiting, with clicks", "twice, quickly. Start listening. If the voice is reading, it stops."],
+    ["Draft", "twice, quickly. Listen again, and add to the draft."],
   ],
   stop: [
     ["Listening", "Stop, and hold your words as a draft."],
     ["Draft", "Submit the draft."],
-    ["Waiting", "Play the next part of the reply."],
+    ["Reply", "Play the next part."],
   ],
-  back: [["Waiting", "Play the part before."]],
+  repeat: [["Reply", "Play the same part again."]],
 };
 const DID: Record<ClickAct, string> = {
   start: "started listening",
@@ -23,9 +24,10 @@ const DID: Record<ClickAct, string> = {
   submit: "submitted the draft",
   next: "next part",
   previous: "part before",
+  repeat: "same part again",
 };
 
-let sounds: Sounds = { start: [], stop: [], back: [] };
+let sounds: Sounds = { start: [], stop: [], repeat: [] };
 const rows = new Map<Role, { row: HTMLElement; tally: HTMLElement; heard: number; near: number }>();
 
 const plain = (name = "") => name.charAt(0).toUpperCase() + name.slice(1).replace(/[-_]/g, " ");
@@ -82,9 +84,10 @@ export function clearSounds() {
 /** Lights up the sound's row and lists it. Gives the line, to show elsewhere too. */
 export function heardSound(m: Extract<ToPage, { t: "noise" }> & { ago?: number }) {
   const role = roleOf(m.name);
-  const waits = role === "start" ? "one more to start" : "nothing to do now";
   const name = soundName(m.name);
-  const text = m.near ? `Almost: ${name}` : `Heard: ${name}, ${m.did ? DID[m.did] : waits}`;
+  const text = m.near
+    ? `Almost: ${name}`
+    : `Heard: ${name}, ${m.did ? DID[m.did] : "nothing to do now"}`;
   const loud = m.power === undefined ? "" : `, loudness ${m.power.toFixed(0)}`;
   const sure = m.prob === undefined ? "" : `, ${Math.round(m.prob * 100)}% sure`;
   const r = role && rows.get(role);

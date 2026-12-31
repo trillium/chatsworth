@@ -24,3 +24,19 @@ test("48 kHz becomes 16 kHz, whatever the pieces", () => {
   expect(Buffer.concat(out).length).toBeGreaterThanOrEqual(3190);
   expect(Buffer.concat(out).length).toBeLessThanOrEqual(3202);
 });
+
+test("your sentence made of the voice's words is yours", () => {
+  const said = [
+    "I do not know the account, but it is your email.",
+    "Say yes and you will have it.",
+    "You can also say go next, stop, switch to Claude, or end call.",
+  ];
+  expect(isEcho("But you do know it.", said)).toBe(false);
+  expect(isEcho("Yes, but it's my email.", said)).toBe(false);
+  expect(isEcho("you can also say go next stop switch to Claude", said)).toBe(true);
+  expect(isEcho("I do not know account but it is your email", said)).toBe(true);
+});
+
+test("an echo is still known when the recognizer splits a word", () => {
+  expect(isEcho("ask the sub agent now", ["Ask the subagent now."])).toBe(true);
+});

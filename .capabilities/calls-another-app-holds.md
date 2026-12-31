@@ -18,7 +18,7 @@ Start a voice call in the app, say "switch to Claude", and ask a question.
 ## Where it lives
 
 - Contract: `contract/messages.ts`, `contract/tones.ts`
-- Backend: `backend/bun/outside.ts`, `backend/bun/outside-settings.ts`, `backend/bun/parts.ts`, `backend/bun/past.ts`, `backend/bun/sound.ts`
+- Backend: `backend/bun/outside.ts`, `backend/bun/picks.ts`, `backend/bun/parts.ts`, `backend/bun/past.ts`, `backend/bun/sound.ts`
 - Frontend: `frontend/web/joined.ts`
 - Tests: `backend/bun/test/outside.test.ts`, `backend/bun/test/parts.test.ts`, `backend/bun/test/sound.test.ts`
 - How it works: `docs/outside-calls.md`

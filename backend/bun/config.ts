@@ -18,6 +18,8 @@ type Given = {
   claude?: { command?: string; models?: string[] };
   ollama?: { url?: string; models?: string[] };
   tiny?: { url?: string; ssh?: string; models?: string[] };
+  base?: { url?: string; model?: string; fallback?: string };
+  smart?: { model?: string; turns?: number };
   keepMisses?: boolean;
   warm?: boolean;
   tools?: Program[];
@@ -47,6 +49,14 @@ export const config = {
   claude: { command: "claude", models: ["sonnet", "opus", "haiku"], ...given.claude },
   ollama: { url: "http://127.0.0.1:11434", models: ["qwen3-coder:30b"], ...given.ollama },
   tiny: { url: "http://127.0.0.1:11434", ssh: "", models: ["qwen2.5:0.5b"], ...given.tiny },
+  // The base level files what you say: a local model makes the calls, and a Claude model takes over when it can't.
+  base: {
+    url: given.base?.url ?? given.ollama?.url ?? "http://127.0.0.1:11434",
+    model: given.base?.model ?? given.ollama?.models?.[0] ?? "qwen3-coder:30b",
+    fallback: given.base?.fallback ?? "haiku",
+  },
+  // The planner, and how many turns "agent smart context" reaches back when you name no number.
+  smart: { model: given.smart?.model ?? "opus", turns: given.smart?.turns ?? 6 },
   tools: given.tools ?? [], // none are built in
   alsoSay: given.alsoSay ?? {}, // more words for the page's own commands, by id
   talon: {
@@ -60,7 +70,7 @@ export const config = {
     sounds: {
       start: ["cluck"],
       stop: ["tongue-click"],
-      back: ["lip-pop"],
+      repeat: ["lip-pop"],
       ...given.clicks?.sounds,
     },
   },
@@ -69,6 +79,8 @@ export const config = {
     on: given.keepMisses ?? false,
     folder: resolve(process.env.CHATSWORTH_MISSES ?? resolve(DATA, "misses")),
   },
-  outside: resolve(process.env.CHATSWORTH_OUTSIDE ?? resolve(DATA, "outside.json")), // how an app's calls begin
+  picks: resolve(process.env.CHATSWORTH_PICKS ?? resolve(DATA, "picks.json")), // who answers, and the other picks
   notes: resolve(process.env.CHATSWORTH_NOTES ?? resolve(DATA, "notes.jsonl")),
+  log: resolve(process.env.CHATSWORTH_LOG ?? resolve(DATA, "log.jsonl")), // what was said in every call
+  records: resolve(process.env.CHATSWORTH_RECORDS ?? resolve(DATA, "records.jsonl")), // what the base level filed
 };

@@ -21,20 +21,21 @@ Sound goes both ways as binary messages, 16-bit mono: 16 kHz from the app, 24 kH
 | `result`     | what came of the `work` with this `id`. `outcome` is `answered`, `failed` or `slow`; `speak` false keeps it quiet |
 | `earlier`    | the answer to a request that was `slow` before                                                                    |
 
-| To the app      | What it says                                                                                        |
-| --------------- | --------------------------------------------------------------------------------------------------- |
-| `ready`         | the call is on. `filter` false asks for the microphone as it is, since a filter can wipe out clicks |
-| `heard`, `said` | your words, and what is read out                                                                    |
-| `cut`           | stop what is playing                                                                                |
-| `work`          | a request for the first mate, under an `id`                                                         |
-| `end`           | you hung up here                                                                                    |
+| To the app      | What it says                                                                                   |
+| --------------- | ---------------------------------------------------------------------------------------------- |
+| `ready`         | the call is on. `filter` false, when sounds are listened for, asks for the microphone as it is |
+| `heard`, `said` | your words, and what is read out                                                               |
+| `cut`           | stop what is playing                                                                           |
+| `work`          | a request for the first mate, under an `id`                                                    |
+| `end`           | you hung up here                                                                               |
 
 An app should pass over a message that it does not know.
 
 ## How such a call begins
 
-The Setup tab says who answers first, and whether your words count all the time or only by clicks. The server keeps it in
-`data/outside.json`, so it is the same on every device.
+Such a call begins with your picks, as made on any page: who answers and its model, whether your words count all the time or
+only by clicks, the boost for sounds, the voices and the instructions. The server keeps them in `data/picks.json`. Until you
+pick who answers, an app's call asks the first mate.
 
 Set `"warm": true` in the settings if your app gives up on a call that takes long to begin: the speech program then starts
 with the page, and not with the first call.

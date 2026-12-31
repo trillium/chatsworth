@@ -5,6 +5,7 @@ import https from "node:https";
 import { extname, join } from "node:path";
 import { type WebSocket, WebSocketServer } from "ws";
 import type { ClickSetup } from "../../contract/messages.ts";
+import { AGENT } from "./agent.ts";
 import { BRAINS } from "./brain.ts";
 import { browserCode } from "./browser-code.ts";
 import { call, parking } from "./call.ts";
@@ -13,6 +14,7 @@ import { config } from "./config.ts";
 import { readClip, readMisses } from "./misses.ts";
 import { KINDS, readNotes } from "./notes.ts";
 import { answer, watch } from "./outside.ts";
+import { share } from "./picks.ts";
 import { localSpeechServer } from "./speech/server.ts";
 import { style } from "./styles.ts";
 import { talon } from "./talon.ts";
@@ -61,7 +63,7 @@ function handle(request: IncomingMessage, response: ServerResponse) {
   }
   if (path === "/commands.json") {
     const yours = talon.commands().map(({ id, say, does }) => ({ id, say, does }));
-    return json(response, [...COMMANDS, ...yours]);
+    return json(response, [...COMMANDS, ...AGENT, ...yours]);
   }
   if (path === "/style.css") {
     const type = { "content-type": "text/css; charset=utf-8", "cache-control": "no-store" };
@@ -84,10 +86,11 @@ function handle(request: IncomingMessage, response: ServerResponse) {
 
 const sockets = new WebSocketServer({ noServer: true, maxPayload: 65536 });
 const apps = new WebSocketServer({ noServer: true, maxPayload: 4_194_304 }); // an app can tell a lot as it starts
-/** The page's own call, a page that joins an app's call, and the app. */
+/** The page's own call, a page that joins an app's call, the picks that pages share, and the app. */
 const DOORS: Record<string, [WebSocketServer, (socket: WebSocket) => void] | undefined> = {
   "/call": [sockets, (browser) => void call(browser, speech)],
   "/watch": [sockets, watch],
+  "/picks": [sockets, share],
   "/outside": [apps, (app) => answer(app, speech)],
 };
 if (config.warm) speech.ready().catch(() => {}); // or the first call waits for it, which an app may not do

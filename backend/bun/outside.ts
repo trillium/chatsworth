@@ -5,8 +5,9 @@ import type WebSocket from "ws";
 import type { FromApp, ToApp, ToPage, ToServer, ToWatcher } from "../../contract/messages.ts";
 import { toneFor } from "../../contract/tones.ts";
 import { call } from "./call.ts";
-import { type Given, keep, settings } from "./outside-settings.ts";
+import { config } from "./config.ts";
 import { makePast } from "./past.ts";
+import { picks } from "./picks.ts";
 import { makeSound } from "./sound.ts";
 import type { LocalSpeechServer } from "./speech/server.ts";
 
@@ -43,16 +44,12 @@ const MAY: ToServer["t"][] = ["stop", "strict", "use", "go", "press", "draft"];
 /** A page that joins whichever call is on, and the next one as it begins. */
 export function watch(page: WebSocket) {
   pages.add(page);
-  tell(page, { t: "settings", settings: settings() });
   bring(page);
   page.on("error", () => {});
   page.on("close", () => pages.delete(page)); // the call goes on
   page.on("message", (data) => {
-    const m = read<ToServer | { t: "settings"; settings: Given }>(data);
-    if (m?.t === "settings") {
-      keep(m.settings);
-      tellAll({ t: "settings", settings: settings() });
-    } else if (m && MAY.includes(m.t)) current?.press(m);
+    const m = read<ToServer>(data);
+    if (m && MAY.includes(m.t)) current?.press(m);
   });
 }
 
@@ -71,10 +68,11 @@ export function answer(app: WebSocket, speech: LocalSpeechServer) {
 }
 
 const LEVEL = 3200; // samples in one reading of how loud the microphone is
+const OPENING = 1000; // ms an app may take to open its speaker
 type Result = Extract<FromApp, { type: "result" }>;
 
 function begin(app: WebSocket, speech: LocalSpeechServer) {
-  const start = settings();
+  const { brain = "mate", models, listen, boost, voices, instructions } = picks();
   const past = makePast();
   const asked = new Map<string, (m: Result) => void>();
   const send = (m: ToApp) => {
@@ -85,27 +83,40 @@ function begin(app: WebSocket, speech: LocalSpeechServer) {
   });
   let requests = 0;
   let failed = false;
+  let ending = false;
   let sum = 0;
   let count = 0;
 
   // What a call tells its own page goes to the pages that joined, and the app is told what it needs of it.
   function show(m: ToPage) {
     if (m.t === "note" && m.kind === "error") failed = true;
-    if (m.t === "ready") m.listen = start.listen;
+    if (m.t === "ready") m.listen = listen;
     past.add(m);
     if (current === held) tellAll(m);
-    // A filter made for speech can wipe a click out.
-    if (m.t === "ready") send({ type: "ready", filter: start.listen !== "clicks" });
+    // A filter made for speech can wipe a click out, so none is asked for where sounds are listened for.
+    if (m.t === "ready") {
+      const filter = listen !== "clicks" && !config.clicks.command.length;
+      send({ type: "ready", filter });
+    }
     if (m.t === "heard") send({ type: "heard", text: m.text });
     if (m.t === "cut") {
       sound.cut();
       send({ type: "cut" });
     }
     const tone = m.t === "tone" ? toneFor(m.kind) : undefined;
-    if (tone) sound.tone(tone);
-    if (m.t !== "ended") return;
-    if (!failed) send({ type: "end" });
-    app.close();
+    if (tone === "more") sound.after(tone);
+    // An app opens its speaker only once it is told that the call is ready.
+    else if (tone === "begin") setTimeout(() => current === held && sound.tone(tone), OPENING);
+    else if (tone) sound.tone(tone);
+    if (m.t !== "ended" || ending) return;
+    ending = true;
+    if (failed || app.readyState !== 1) return app.close();
+    // Hung up here: the app is told only after it has played the last words and the tone.
+    sound.tone("end");
+    sound.drained(() => {
+      send({ type: "end" });
+      app.close();
+    });
   }
 
   // Stands where the page's own socket is in a call of its own.
@@ -130,7 +141,8 @@ function begin(app: WebSocket, speech: LocalSpeechServer) {
       }),
     said: (text) => send({ type: "said", text: `${text} ` }),
   });
-  press({ t: "start", ...start });
+  const model = brain === "strict" ? undefined : models[brain];
+  press({ t: "start", brain, model, listen, boost, voices, instructions });
 
   return {
     late,

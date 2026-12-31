@@ -97,7 +97,7 @@ const TESTS: Record<string, (server: Server) => Promise<void>> = {
     await page.click("#go");
     await page.click(".packet.missed");
     assert.match(await page.innerText("#sheet"), /Sent to a model\s+No/);
-    assert.equal(await page.evaluate(() => globalThis.tones), 2);
+    assert.equal(await page.evaluate(() => globalThis.tones), 5); // three as the call began, two for "no"
     assert.equal(await page.locator(".packet.sent").count(), 0);
     await page.screenshot({ path: shot("phone-strict") });
     await page.click("#sheet-close");
@@ -200,7 +200,6 @@ const TESTS: Record<string, (server: Server) => Promise<void>> = {
     await page.waitForSelector("#to-brain[aria-pressed=true]");
     assert.equal(await page.inputValue("#brain"), "mate");
     await page.click("button[data-tab=setup]");
-    await page.locator("#o-brain").scrollIntoViewIfNeeded();
     await page.screenshot({ path: shot("phone-joined-setup") });
     assert.equal(await page.evaluate(() => globalThis.tones), 0);
     // Closing the page ends nothing, and End call does.
@@ -214,6 +213,29 @@ const TESTS: Record<string, (server: Server) => Promise<void>> = {
     await again.page.waitForFunction(() => /Start call/.test(document.body.innerText));
     assert.equal(await again.page.inputValue("#brain"), "claude");
     await again.close();
+  },
+  async shared({ url }) {
+    const one = await open(url, "question", PHONE);
+    const two = await open(url, "question", WIDE, "dark");
+    const shows = (page: typeof one.page, id: string, value: string) =>
+      page.waitForFunction(
+        ([id, value]) => document.querySelector<HTMLSelectElement>(`#${id}`)?.value === value,
+        [id, value],
+      );
+    await one.page.selectOption("#brain", "claude");
+    await one.page.selectOption("#model", "haiku");
+    await one.page.click("button[data-tab=setup]");
+    await one.page.selectOption("#voice-talk", "M2");
+    await shows(two.page, "model", "haiku");
+    await shows(two.page, "voice-talk", "M2");
+    await two.page.selectOption("#brain", "mate");
+    await shows(one.page, "brain", "mate");
+    await two.page.selectOption("#brain", "claude");
+    await shows(one.page, "model", "haiku");
+    await one.page.reload();
+    await shows(one.page, "model", "haiku");
+    await one.close();
+    await two.close();
   },
   async back({ url, stop }) {
     const { page, close } = await open(url, "question", PHONE, "dark");

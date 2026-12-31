@@ -1,6 +1,6 @@
 // Starts the page on a port of its own, with throwaway files for notes and misses.
 import { spawn } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -13,8 +13,11 @@ const BACKENDS: Record<string, string[]> = { bun: [process.execPath, "backend/bu
 
 export type Server = Awaited<ReturnType<typeof startServer>>;
 
-// Your settings, with stand-ins for a program of your own and, if asked, for the click detector.
-function standIns(folder: string, detector: boolean) {
+/** Stand-ins for the models: where the one for Ollama listens. The one for Claude Code is a file in backend/bun/test. */
+type Models = { ollama: string };
+
+// Your settings, with stand-ins for a program of your own and, if asked, for the click detector and the models.
+function standIns(folder: string, detector: boolean, models?: Models) {
   const file = resolve(ROOT, process.env.CHATSWORTH_CONFIG ?? "chatsworth.config.json");
   const settings = existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) : {};
   const own = join(folder, "config.json");
@@ -27,13 +30,30 @@ function standIns(folder: string, detector: boolean) {
     start: "tasks are open",
   };
   const clicks = detector ? { command: run("detector.ts") } : {};
-  writeFileSync(own, JSON.stringify({ ...settings, keepMisses: true, tools: [tasks], clicks }));
+  const claude = join(folder, "claude");
+  const standIn = join(ROOT, "backend", "bun", "test", "stand-ins", "claude.ts");
+  writeFileSync(claude, `#!/bin/sh\nexec "${process.execPath}" "${standIn}" "$@"\n`);
+  chmodSync(claude, 0o755);
+  const thinking = models && {
+    claude: { ...settings.claude, command: claude },
+    base: { url: models.ollama, model: "stand-in" },
+    smart: { model: "opus" },
+  };
+  const all = { ...settings, keepMisses: true, tools: [tasks], clicks, ...thinking };
+  writeFileSync(own, JSON.stringify(all));
   return own;
 }
 
-export async function startServer({ map = false, detector = false } = {}) {
+export async function startServer({
+  map = false,
+  detector = false,
+  port = PORT,
+  models = undefined as Models | undefined,
+} = {}) {
   const folder = mkdtempSync(join(tmpdir(), "chatsworth-"));
   const notes = join(folder, "notes.jsonl");
+  const log = join(folder, "log.jsonl");
+  const records = join(folder, "records.jsonl");
   const name = process.env.CHATSWORTH_BACKEND ?? "bun";
   const [command, ...args] = BACKENDS[name] ?? [];
   if (!command) throw new Error(`no backend named "${name}"`);
@@ -41,10 +61,12 @@ export async function startServer({ map = false, detector = false } = {}) {
     cwd: ROOT,
     env: {
       ...process.env,
-      CHATSWORTH_CONFIG: standIns(folder, detector),
-      CHATSWORTH_PORT: PORT,
+      CHATSWORTH_CONFIG: standIns(folder, detector, models),
+      CHATSWORTH_PORT: port,
       CHATSWORTH_NOTES: notes,
-      CHATSWORTH_OUTSIDE: join(folder, "outside.json"),
+      CHATSWORTH_PICKS: join(folder, "picks.json"),
+      CHATSWORTH_LOG: log,
+      CHATSWORTH_RECORDS: records,
       CHATSWORTH_MISSES: join(folder, "misses"),
     },
     stdio: ["ignore", "pipe", "inherit"],
@@ -58,5 +80,5 @@ export async function startServer({ map = false, detector = false } = {}) {
     });
   });
   const url = said.match(/open (\S+)/)?.[1] ?? "";
-  return { url, notes, child, stop: () => child.kill() };
+  return { url, notes, log, records, child, stop: () => child.kill() };
 }

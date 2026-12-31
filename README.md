@@ -26,7 +26,7 @@ The page can be installed from the browser's menu. When the server can't be reac
 
 ## Coming back
 
-The browser keeps the page as you left it: your choices, the open tab, a draft and what was said. A call that was cut off,
+Your picks (who answers, its model, how you are heard, the voices and the instructions) are kept on the server, so every page shows the same. The browser keeps the rest of the page as you left it: the open tab, a draft and what was said. A call that was cut off,
 by a locked phone or a reload, goes on by itself when you come back within the hour, and with the same chat for a quarter
 of an hour. Setup has a switch for that, and a button that forgets it all.
 
@@ -46,6 +46,7 @@ app can do, one file an ability, is in [.capabilities](.capabilities/README.md).
 | Brain         | What it needs                                                                                              |
 | ------------- | ---------------------------------------------------------------------------------------------------------- |
 | Claude        | [Claude Code](https://claude.com/claude-code), signed in. It gets no tools, and an empty folder to run in. |
+| Base          | [Ollama](https://ollama.com) and a model that can call functions, with Claude to take over: see Levels     |
 | Local model   | [Ollama](https://ollama.com) and a model from your settings                                                |
 | Tiny model    | The same, here or on a second computer that `tiny.ssh` names                                               |
 | Deterministic | Nothing. Only the listed commands act.                                                                     |
@@ -60,6 +61,33 @@ app can do, one file an ability, is in [.capabilities](.capabilities/README.md).
 - **Notes:** in Deterministic, start with "suggestion", "expectation" or "unhappy". Each is one JSON line in
   `data/notes.jsonl`.
 
+Short tones say where you are: three rising notes when the call is on and three falling when it ends, one high note when
+your words are taken, and two of the same note when there is more of the reply to hear.
+
+What you say over the voice counts. It is taken for the voice heard back only if it began while the voice could be heard,
+repeats its words in order, and is no command.
+
+## Levels
+
+Three ways of listening, changed by voice alone. The words are matched against rules, as Talon matches a command, so no
+model decides which one listens.
+
+- **"Agent base"** files what you say. A model hears each thing and files it under a topic, by calling a function. The
+  local model that `base` names in the settings is asked first, and a Claude model takes what it can't do. You hear what
+  the functions answered, such as "Filed under garden", never a model's own word for it. "What do I have?" reads the
+  topics back.
+- **"Agent commands"** is Deterministic: no model hears you.
+- **"Agent smart"** is the planner, a stronger Claude model that starts with an empty chat. "Agent smart context five"
+  hands it the last five turns, and "agent smart search cow" the places where a cow came up. Once it listens, it can
+  also look into the log itself when you ask it to go back. `smart` in the settings names its model.
+
+Everything said in a call is kept in `data/log.jsonl`, and what the base level files in `data/records.jsonl`. Both stay
+on your computer. With no model at all, "agent search cow" reads out what the log has, "agent topics" and "agent read
+garden" read what was filed, and "agent note" files your words in the inbox.
+
+A model at these levels can call the functions in `backend/bun/functions.ts` and nothing else. The base level files and
+reads back; the planner only reads.
+
 ## With clicks
 
 Pick **With clicks** under Listen, and your words count only between Start and Stop. They wait as a draft that you can
@@ -73,7 +101,9 @@ settings. It gets the microphone's sound on standard input, as 16 kHz 16-bit mon
 ```
 
 `t` is the second of sound it was heard at. Use `near` in place of `sound` for one that was almost clear enough. `power`
-and `prob` are only shown. `clicks.sounds` says which names start, stop and go back. The Sounds tab
+and `prob` are only shown. `clicks.sounds` says which names start, stop and repeat. In a reply, the stop sound plays the
+next part, the start sound the part before, and the repeat sound the same part again, hands-free too. With a detector named,
+the microphone is opened without its echo, noise and loudness filters. The Sounds tab
 shows what each one does, and lights up as it is heard.
 
 ## Programs of your own
@@ -136,6 +166,7 @@ the call wherever it is open. See [docs/outside-calls.md](docs/outside-calls.md)
 
 `pnpm test` runs the unit tests. `pnpm test:calls` holds whole calls over a socket, and `pnpm test:page` drives the page in a headless browser. The last two make
 their own speech with the page's voice. The calls named `parts`, `back` and `strict` use Claude, and `tiny` uses the tiny model.
+`levels` has stand-ins for its models.
 
 ## Working on it
 

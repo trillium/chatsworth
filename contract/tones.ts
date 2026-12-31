@@ -1,10 +1,19 @@
-// The short tones, as notes in hertz. Two that fall mean "I didn't get that"; the others go with clicks.
+// The short tones, as notes in hertz. Two that fall mean "I didn't get that". Three that rise mean the call is on, and
+// three that fall that it has ended. One high note means your words were taken. Two of the same note mean there is more
+// to hear. The others go with clicks.
 export const TONES = {
-  missed: [392, 262],
-  start: [523, 784],
-  stop: [523],
-  submit: [523, 659, 784],
+  missed: [588, 393],
+  start: [785, 1176],
+  stop: [785],
+  submit: [785, 989, 1176],
+  begin: [660, 881, 1320],
+  end: [1320, 881, 660],
+  passed: [1482],
+  more: [1047, 1047],
 };
+/** How loud the pitch and its overtones are. This mix and these pitches are not taken for a sound from your mouth,
+ * so a tone that the microphone hears moves nothing. Try the click detector on any change to them. */
+export const PARTIALS = [1, 0.5, 0.33];
 export type Tone = keyof typeof TONES;
 export const toneFor = (kind = "missed") =>
   Object.hasOwn(TONES, kind) ? (kind as Tone) : undefined;
