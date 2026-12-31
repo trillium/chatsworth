@@ -110,7 +110,7 @@ function row(u: number) {
     words: el("p", "", "said mb-2.5 mt-0 text-[17px]"),
     line: el("div", "", "line flex flex-wrap gap-y-2.5"),
     parts: el("ol", "", "parts"),
-    total: el("p", "", "small mt-2 mb-0"),
+    total: el("p", "", "total small mt-2 mb-0"),
   };
   r.box.append(r.words, r.line, r.parts, r.total);
   $("flow").prepend(r.box);

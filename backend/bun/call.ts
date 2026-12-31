@@ -25,7 +25,7 @@ import { BASE_INSTRUCTIONS } from "./base.ts";
 import { BRAINS, type Brain, BusyError, makeBrain, type State, type Watch } from "./brain.ts";
 import { makeClicks } from "./clicks.ts";
 import { almostCommand, closest } from "./closest.ts";
-import { COMMANDS, commandFor } from "./commands.ts";
+import { COMMANDS, commandFor, showFor } from "./commands.ts";
 import { config } from "./config.ts";
 import { callFn, PLANNER } from "./functions.ts";
 import { loadBetween, watchLoad } from "./load.ts";
@@ -752,6 +752,8 @@ export function call(browser: WebSocket, speech: LocalSpeechServer, app?: App) {
     settle();
     if (command.id.startsWith("agent ")) return agent(turn, command);
     if (isSample(command)) return sampling.obey(command);
+    const where = showFor(command.id);
+    if (where) return send({ t: "show", where });
     if ("call" in command) return void runTalon(turn, command as TalonCommand);
     const tool = config.tools[Number(command.id.match(/^tool (\d+)$/)?.[1])];
     if (tool) return void runTool(turn, tool);
@@ -786,7 +788,7 @@ export function call(browser: WebSocket, speech: LocalSpeechServer, app?: App) {
     if (command.id === "help")
       return tell(
         turn,
-        `Start with suggestion, expectation, or unhappy to leave a note. You can also say go next, go previous, play all, repeat last, stop, how fast was that, switch to ${app ? "first mate" : "Claude"}, or end call. Agent base, agent smart and agent commands change the level.${yours}${talon.commands().length ? " Your Talon commands work too." : ""}`,
+        `Start with suggestion, expectation, or unhappy to leave a note. You can also say go next, go previous, play all, repeat last, stop, how fast was that, next slide, zoom out, switch to ${app ? "first mate" : "Claude"}, or end call. Agent base, agent smart and agent commands change the level.${yours}${talon.commands().length ? " Your Talon commands work too." : ""}`,
       );
     if (command.id === "strict") {
       strict = true;

@@ -36,6 +36,12 @@ const PHRASES: Record<string, string> = {
   pops: "Pop. Pop. Pop. Pop. Pop. Pop.",
   enough: "Stop sampling.",
   playback: "Play that sample.",
+  slide: "Next slide.",
+  back: "Previous slide.",
+  out: "Zoom out.",
+  in: "Zoom in.",
+  sounds: "Show sounds.",
+  steps: "Show steps.",
 };
 
 const silence = (seconds: number) => Buffer.alloc(RATE * 2 * seconds);

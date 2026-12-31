@@ -20,6 +20,20 @@ export type Stage =
   | "played"
   | "cut";
 
+/** Where a spoken command goes on the page: a slide on, back, out to all of them, in again, or to a section. */
+export type Show =
+  | "next"
+  | "previous"
+  | "out"
+  | "in"
+  | "flow"
+  | "steps"
+  | "sounds"
+  | "voice"
+  | "mind"
+  | "files"
+  | "setup";
+
 export type Fact = [name: string, value: string];
 
 /** What a stage carried. The page keeps the newest for each stage of an utterance `u`. */
@@ -132,6 +146,8 @@ export type ToPage =
   | { t: "tone"; kind?: ClickAct | Tone }
   | { t: "clicks"; state: ClickState; draft: string; writing: boolean }
   | { t: "noise"; name: string; near: boolean; power?: number; prob?: number; did?: ClickAct }
+  /** You said where to go on the page. */
+  | { t: "show"; where: Show }
   /** With "sampled", the list of samples has changed. */
   | { t: "cut" | "noted" | "miss" | "sampled" | "ended" };
 

@@ -38,7 +38,13 @@ Setup can also make the page react: pick what happens, like a sound you make, an
 ## Layout
 
 A page lives in `frontend/<name>` and a server in `backend/<name>`, so there can be several of each. Today there is one
-of each, `frontend/web` and `backend/bun`. What they say to each other is in [contract](contract/README.md). What the
+server, `backend/bun`, and two pages:
+
+- `frontend/web`, with tabs that scroll and the controls at the top
+- `frontend/canvas`, made for a phone: twelve slides on one canvas, each as large as the screen, with the controls at the
+  bottom. Set `"frontend": "canvas"` in the settings to use it.
+
+What they say to each other is in [contract](contract/README.md). What the
 app can do, one file an ability, is in [.capabilities](.capabilities/README.md).
 
 ## Brains
@@ -58,6 +64,8 @@ app can do, one file an ability, is in [.capabilities](.capabilities/README.md).
 - **Commands** match word for word and never reach a model. The Setup tab lists them.
 - **Replies come in parts.** Say "go next", "go previous" or "play all", or tap a part.
 - **The switch** beside Start call goes between commands only and the brain, also during a call.
+- **The page moves too:** say "next slide", "previous slide", "show setup" or another section. On the canvas, also "zoom
+  out", "zoom in" and "show steps".
 - **Notes:** in Deterministic, start with "suggestion", "expectation" or "unhappy". Each is one JSON line in
   `data/notes.jsonl`.
 
@@ -197,4 +205,4 @@ formatting and the spelling. [CLAUDE.md](CLAUDE.md) and [ENFORCEMENT.md](ENFORCE
 MIT. The speech code comes from Infinitary and pi-roam-voice, also MIT. The speech program and its models are downloaded,
 not included, and keep their own licences: Supertonic 3 is under BigScience Open RAIL-M, which restricts some uses, and
 Parakeet under CC BY 4.0. See [backend/bun/speech/NOTICE.md](backend/bun/speech/NOTICE.md). Icons are from
-[Lucide](https://lucide.dev), ISC License.
+[Lucide](https://lucide.dev), ISC License. The graph of a reply's steps is drawn by [Mermaid](https://mermaid.js.org), MIT.
