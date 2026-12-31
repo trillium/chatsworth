@@ -97,7 +97,7 @@ const TESTS: Record<string, (server: Server) => Promise<void>> = {
     await page.click("#go");
     await page.click(".packet.missed");
     assert.match(await page.innerText("#sheet"), /Sent to a model\s+No/);
-    assert.equal(await page.evaluate(() => globalThis.tones), 2);
+    assert.equal(await page.evaluate(() => globalThis.tones), 5); // three as the call began, two for "no"
     assert.equal(await page.locator(".packet.sent").count(), 0);
     await page.screenshot({ path: shot("phone-strict") });
     await page.click("#sheet-close");

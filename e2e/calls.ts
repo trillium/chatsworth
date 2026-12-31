@@ -220,7 +220,8 @@ const CALLS: Record<string, (server: Server) => Promise<void>> = {
     call.say("question");
     const asked = await call.until("work");
     assert.match(asked.request, /cat/i);
-    assert.equal(call.seconds(), 0);
+    // Only tones so far: the call is on, and your words were taken.
+    assert.ok(call.seconds() < 1);
     call.send({ type: "result", id: asked.id, text: "Ash is one. Smoke too. Pebble is a third." });
     await call.until("said", /Ash/);
     await call.until("said", /Smoke/);

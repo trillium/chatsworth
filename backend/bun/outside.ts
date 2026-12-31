@@ -68,6 +68,7 @@ export function answer(app: WebSocket, speech: LocalSpeechServer) {
 }
 
 const LEVEL = 3200; // samples in one reading of how loud the microphone is
+const OPENING = 1000; // ms an app may take to open its speaker
 type Result = Extract<FromApp, { type: "result" }>;
 
 function begin(app: WebSocket, speech: LocalSpeechServer) {
@@ -82,6 +83,7 @@ function begin(app: WebSocket, speech: LocalSpeechServer) {
   });
   let requests = 0;
   let failed = false;
+  let ending = false;
   let sum = 0;
   let count = 0;
 
@@ -102,10 +104,19 @@ function begin(app: WebSocket, speech: LocalSpeechServer) {
       send({ type: "cut" });
     }
     const tone = m.t === "tone" ? toneFor(m.kind) : undefined;
-    if (tone) sound.tone(tone);
-    if (m.t !== "ended") return;
-    if (!failed) send({ type: "end" });
-    app.close();
+    if (tone === "more") sound.after(tone);
+    // An app opens its speaker only once it is told that the call is ready.
+    else if (tone === "begin") setTimeout(() => current === held && sound.tone(tone), OPENING);
+    else if (tone) sound.tone(tone);
+    if (m.t !== "ended" || ending) return;
+    ending = true;
+    if (failed || app.readyState !== 1) return app.close();
+    // Hung up here: the app is told only after it has played the last words and the tone.
+    sound.tone("end");
+    sound.drained(() => {
+      send({ type: "end" });
+      app.close();
+    });
   }
 
   // Stands where the page's own socket is in a call of its own.

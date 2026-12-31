@@ -18,6 +18,7 @@ import type {
   ToServer,
   Voices,
 } from "../../contract/messages.ts";
+import type { Tone } from "../../contract/tones.ts";
 import { BRAINS, type Brain, BusyError, makeBrain, type State, type Watch } from "./brain.ts";
 import { makeClicks } from "./clicks.ts";
 import { almostCommand, closest } from "./closest.ts";
@@ -38,6 +39,7 @@ import { details, type Found, type Item, use } from "./tools.ts";
 
 const FORMAT = `Split your reply into short parts with ${BREAK} between them, like this: first part ${BREAK} second part ${BREAK} third part. Each part is one or two spoken sentences that make sense alone, so never break in the middle of a sentence. The person hears the first part, then asks for each next one, so put the answer first and what matters less later. Use one part when that is enough, and never more than six. Never mention the parts or the marks.`;
 const ECHO_MS = 1500;
+const isCommand = (text: string) => Boolean(commandFor(text) ?? talon.match(text));
 const NOTE_MS = 2500; // a pause this long ends a spoken note
 const s1 = (ms: number) => `${(ms / 1000).toFixed(1)} s`;
 const spokenSeconds = (ms: number) => `${(ms / 1000).toFixed(1)} seconds`;
@@ -302,7 +304,10 @@ export function call(browser: WebSocket, speech: LocalSpeechServer, app?: App) {
     if (after) {
       mouth = undefined;
       after();
-    } else onward(turn);
+    } else {
+      moreToHear();
+      onward(turn);
+    }
   }
 
   const open: OpenSocket = (url, headers) => {
@@ -341,6 +346,12 @@ export function call(browser: WebSocket, speech: LocalSpeechServer, app?: App) {
       if (m.type === "final") heardFinal(String(m.text ?? "").trim(), m.ms);
     });
     return socket;
+  };
+
+  const tone = (kind: Tone) => send({ t: "tone", kind });
+  /** When a part has been read and another waits, or is still being written. */
+  const moreToHear = () => {
+    if (last && !last.all && (last.at + 1 < last.parts.length || last.coming)) tone("more");
   };
 
   // Reads out words that no model wrote.
@@ -390,6 +401,7 @@ export function call(browser: WebSocket, speech: LocalSpeechServer, app?: App) {
     });
     total(turn, Date.now(), "command");
     loads(turn);
+    moreToHear();
     onward(turn);
   }
 
@@ -1026,7 +1038,8 @@ export function call(browser: WebSocket, speech: LocalSpeechServer, app?: App) {
     heard(text) {
       const now = Date.now();
       if (
-        now < replayUntil + ECHO_MS &&
+        (utter?.start ?? now) < replayUntil + ECHO_MS &&
+        !isCommand(text) &&
         isEcho(text, [...lately, ...(last?.parts.flatMap((p) => p.said) ?? [])])
       ) {
         held = false;
@@ -1082,6 +1095,7 @@ export function call(browser: WebSocket, speech: LocalSpeechServer, app?: App) {
         text: request.request,
         facts: [["Sent to a model", "Not until you submit"]],
       });
+      tone("passed");
       clicks.words(request.request);
     },
     closed(why) {
@@ -1091,7 +1105,7 @@ export function call(browser: WebSocket, speech: LocalSpeechServer, app?: App) {
   };
 
   // Words that count: a command, a note, or something for the brain.
-  function route(said: string, turn: Turn) {
+  function route(said: string, turn: Turn, submitted = false) {
     looking = undefined;
     const match = commandFor(said) ?? talon.match(said); // the page's own words come first
     void talon.refresh(30000); // so an edit to a .talon file is picked up
@@ -1107,12 +1121,14 @@ export function call(browser: WebSocket, speech: LocalSpeechServer, app?: App) {
       if (over) shush();
       if (command.id !== "scratch") closeNote(true);
       was(`command: ${command.say[0]}`);
+      if (command.id !== "end") tone("passed"); // ending has a tone of its own
       return obey(command, turn);
     }
     if (strict) {
       const found = noting ? undefined : noteFor(said);
       if (found) {
         if (over) shush();
+        tone("passed");
         takeNote(turn, found, said);
         return was(`note: ${found.type}`);
       }
@@ -1120,6 +1136,7 @@ export function call(browser: WebSocket, speech: LocalSpeechServer, app?: App) {
         if (over) shush();
         noting.text.push(said);
         noting.said.push(said);
+        tone("passed");
         waitNote();
         return was("more of the note");
       }
@@ -1128,6 +1145,7 @@ export function call(browser: WebSocket, speech: LocalSpeechServer, app?: App) {
       return missed(turn, said);
     }
     was("sent to the brain");
+    if (!submitted) tone("passed"); // a submitted draft has had its own tone
     if (almostCommand(said))
       misses?.add({ kind: "close to a command", heard: said, closest: closest(said) }, turn.start);
     if (choice.brain === "mate") return void askMate(said, turn);
@@ -1160,7 +1178,7 @@ export function call(browser: WebSocket, speech: LocalSpeechServer, app?: App) {
         text,
         facts: [["Submitted with", "A click or a button"]],
       });
-      route(text, turn);
+      route(text, turn, true);
     },
     next: () => step("next"),
     previous: () => step("previous"),
@@ -1224,7 +1242,8 @@ export function call(browser: WebSocket, speech: LocalSpeechServer, app?: App) {
       const fallback = app ? "mate" : "echo";
       if (kept) mode();
       else setBrain({ brain: canUse(m.brain) ? m.brain : fallback, model: m.model });
-      const opened = await openLocalVoice({ server: await speech.ready(), events, open });
+      const server = await speech.ready();
+      const opened = await openLocalVoice({ server, events, open, keep: isCommand });
       const thinker = thinking();
       if (!thinker || browser.readyState !== 1) return opened.close(); // the call ended meanwhile
       session = opened;
@@ -1254,6 +1273,7 @@ export function call(browser: WebSocket, speech: LocalSpeechServer, app?: App) {
         brain: strict ? "Deterministic" : thinker.label,
         ms: Date.now() - from,
       });
+      tone("begin");
       if (kept && last) parts(last);
     } catch (error) {
       note(`Could not start: ${messageOf(error)}`, "error");

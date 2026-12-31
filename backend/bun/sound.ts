@@ -1,6 +1,6 @@
 // Sound for a call that another app holds: the page's tones as sound, and everything sent just before it is due.
 // All of it is 24 kHz, 16-bit, mono.
-import { TONES, type Tone } from "../../contract/tones.ts";
+import { PARTIALS, TONES, type Tone } from "../../contract/tones.ts";
 
 const RATE = 24_000;
 const PER_MS = (RATE * 2) / 1000; // bytes
@@ -9,7 +9,9 @@ const STEP = 0.14; // seconds from one note to the next
 const NOTE = 0.13; // how long each lasts
 const RISE = 0.015;
 
-const triangle = (turn: number) => (2 / Math.PI) * Math.asin(Math.sin(2 * Math.PI * turn));
+const FULL = PARTIALS.reduce((sum, loud) => sum + loud, 0);
+const shape = (turn: number) =>
+  PARTIALS.reduce((sum, loud, i) => sum + loud * Math.sin(2 * Math.PI * (i + 1) * turn), 0) / FULL;
 const clamp = (sample: number) => Math.max(-32768, Math.min(32767, Math.round(sample)));
 
 /** The tone as the page plays it, for an app that plays only what it is sent. */
@@ -21,13 +23,14 @@ export function toneSound(kind: Tone): Buffer {
     for (let n = 0; n < NOTE * RATE; n++) {
       const t = n / RATE;
       const loud = LOUD * (t < RISE ? t / RISE : (NOTE - t) / (NOTE - RISE));
-      pcm.writeInt16LE(clamp(loud * triangle(pitch * t) * 32767), (from + n) * 2);
+      pcm.writeInt16LE(clamp(loud * shape(pitch * t) * 32767), (from + n) * 2);
     }
   }
   return pcm;
 }
 
 const AHEAD = 300; // ms
+const LAG = 400; // ms an app may still be playing after the last of the sound is due
 const PIECE = 4800; // bytes in a tenth of a second
 
 /** Sends a moment ahead instead of all at once, so a tone can be mixed in and a cut leaves little behind. */
@@ -36,6 +39,8 @@ export function makeSound(out: (pcm: Buffer) => void) {
   let tones: Buffer[] = [];
   let until = 0; // when the app will have played what it was sent
   let timer: NodeJS.Timeout | undefined;
+  let done: (() => void) | undefined; // once all of it has been heard
+  let last: NodeJS.Timeout | undefined;
 
   function take() {
     const voice = Buffer.concat(waiting);
@@ -56,8 +61,14 @@ export function makeSound(out: (pcm: Buffer) => void) {
       until += piece.length / PER_MS;
       out(piece);
     }
-    if (waiting.length || tones.length) timer ??= setInterval(run, 40);
-    else stop();
+    if (waiting.length || tones.length) {
+      timer ??= setInterval(run, 40);
+      return;
+    }
+    stop();
+    if (!done) return;
+    last = setTimeout(done, Math.max(0, until - Date.now()) + LAG);
+    done = undefined;
   }
   function stop() {
     clearInterval(timer);
@@ -73,6 +84,16 @@ export function makeSound(out: (pcm: Buffer) => void) {
       tones.push(toneSound(kind));
       run();
     },
+    /** A tone that follows what the voice has still to say, and is dropped with it. */
+    after(kind: Tone) {
+      waiting.push(toneSound(kind));
+      run();
+    },
+    /** Calls `then` when the app has had time to play everything. */
+    drained(then: () => void) {
+      done = then;
+      run();
+    },
     /** Drops what the voice had still to say. */
     cut() {
       waiting = [];
@@ -80,6 +101,8 @@ export function makeSound(out: (pcm: Buffer) => void) {
     },
     close() {
       stop();
+      clearTimeout(last);
+      done = undefined;
       waiting = tones = [];
     },
   };

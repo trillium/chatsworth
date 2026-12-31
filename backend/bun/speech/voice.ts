@@ -12,6 +12,10 @@ import { downsampler, ECHO_TAIL_MS, isEcho, meaningful, spokenSentences } from "
 
 const OUTPUT_RATE = 24_000;
 const OPEN_MS = 20_000;
+/** Silence after a reply, so that a player that drops the last of what it was sent drops none of the words. */
+const TAIL = Buffer.alloc((OUTPUT_RATE * 2 * 400) / 1000);
+/** How long after the voice an utterance may begin and still be the voice. */
+const ECHO_START_MS = 300;
 /** How many of the voice's last sentences an echo is compared with. */
 const SAID_KEPT = 12;
 
@@ -50,6 +54,8 @@ export async function openLocalVoice(input: {
   events: VoiceEvents;
   open: OpenSocket;
   now?: () => number;
+  /** Words that are never taken for the voice heard back, such as a command said over it. */
+  keep?: (text: string) => boolean;
 }): Promise<VoiceSession> {
   const { events } = input;
   const now = input.now ?? Date.now;
@@ -72,6 +78,8 @@ export async function openLocalVoice(input: {
   const said: string[] = [];
   /** Until when the browser still plays what it was sent. */
   let playsUntil = 0;
+  /** Whether what is being heard now began while the voice could be heard. */
+  let overVoice: boolean | undefined;
   let requests = 0;
   let asked = 0;
   let closed = false;
@@ -91,6 +99,7 @@ export async function openLocalVoice(input: {
     if (sentences.size > 0) speak.send(JSON.stringify({ type: "cancel" }));
     sentences.clear();
     playsUntil = 0;
+    overVoice = undefined;
     events.cut();
   };
 
@@ -105,11 +114,19 @@ export async function openLocalVoice(input: {
   listen.on("message", (data: unknown) => {
     if (closed) return;
     const message = parsed(data);
+    if (message?.type === "speech_start") {
+      overVoice = sentences.size > 0 || now() < playsUntil + ECHO_START_MS;
+      return;
+    }
     if (message?.type !== "final" || typeof message.text !== "string") return;
+    const began = overVoice;
+    overVoice = undefined;
     const text = message.text.trim();
     if (!meaningful(text)) return;
     const speaking = sentences.size > 0 || now() < playsUntil;
-    if ((speaking || now() < playsUntil + ECHO_TAIL_MS) && isEcho(text, said)) return;
+    // What began after the voice had stopped is not the voice. Where no start was told, the time it ended decides.
+    const near = began ?? (speaking || now() < playsUntil + ECHO_TAIL_MS);
+    if (near && !input.keep?.(text) && isEcho(text, said)) return;
     // Words, not a sound, talk over the voice.
     if (speaking) hush();
     events.heard(text);
@@ -137,7 +154,10 @@ export async function openLocalVoice(input: {
       said.push(sentence.text);
       said.splice(0, said.length - SAID_KEPT);
       events.said(`${sentence.text} `);
-    } else if (message?.type === "done" || message?.type === "error") sentences.delete(id);
+    } else if (message?.type === "done" || message?.type === "error") {
+      sentences.delete(id);
+      if (!sentences.size && sentence.resample) events.audio(TAIL);
+    }
   });
 
   listen.once("close", lost);

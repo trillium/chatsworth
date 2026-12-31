@@ -49,3 +49,28 @@ test("all of a short sound arrives", async () => {
   expect(Buffer.concat(out).length).toBe(26_400);
   sound.close();
 });
+
+test("a tone for more to hear follows the voice, and a cut drops both", async () => {
+  const out: Buffer[] = [];
+  const sound = makeSound((pcm) => out.push(pcm));
+  sound.add(Buffer.alloc(SECOND / 2));
+  sound.after("more");
+  await wait(150);
+  expect(loudest(Buffer.concat(out))).toBe(0);
+  await wait(500);
+  expect(loudest(Buffer.concat(out))).toBeGreaterThan(5000);
+  sound.close();
+});
+
+test("the end is told once everything has had time to play", async () => {
+  let ended = 0;
+  const from = Date.now();
+  const sound = makeSound(() => {});
+  sound.tone("end");
+  sound.drained(() => {
+    ended = Date.now() - from;
+  });
+  await wait(1200);
+  expect(ended).toBeGreaterThan(700);
+  sound.close();
+});

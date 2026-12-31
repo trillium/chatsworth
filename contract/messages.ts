@@ -1,5 +1,7 @@
 // What the page and the server say to each other during a call.
 
+import type { Tone } from "./tones.ts";
+
 /** One hand-over in a call, drawn as an icon. */
 export type Stage =
   | "mic"
@@ -122,7 +124,7 @@ export type ToPage =
     }
   | { t: "sound"; n: number; ms: number }
   | { t: "heard" | "said"; text: string }
-  | { t: "tone"; kind?: ClickAct }
+  | { t: "tone"; kind?: ClickAct | Tone }
   | { t: "clicks"; state: ClickState; draft: string; writing: boolean }
   | { t: "noise"; name: string; near: boolean; power?: number; prob?: number; did?: ClickAct }
   | { t: "cut" | "noted" | "miss" | "ended" };

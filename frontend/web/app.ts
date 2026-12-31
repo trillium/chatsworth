@@ -3,14 +3,13 @@ import type {
   Answerer,
   BrainId,
   Brains,
-  ClickAct,
   Command,
   NoteList,
   Picks,
   ToPage,
   ToServer,
 } from "../../contract/messages.ts";
-import { TONES, toneFor } from "../../contract/tones.ts";
+import { PARTIALS, TONES, toneFor } from "../../contract/tones.ts";
 import {
   connectWords,
   listensForSounds,
@@ -182,14 +181,17 @@ function showPicks() {
 }
 
 // Short notes, over whatever is playing.
-function tone(kind?: ClickAct) {
+const queued = new Set<OscillatorNode>(); // a tone that waits for the voice, and is dropped with it
+function tone(kind?: string) {
   const known = toneFor(kind);
   if (!audio || !known) return;
+  const from = known === "more" ? Math.max(audio.currentTime, nextTime) : audio.currentTime;
   for (const [i, pitch] of TONES[known].entries()) {
-    const at = audio.currentTime + 0.02 + i * 0.14;
+    const at = from + 0.02 + i * 0.14;
     const note = audio.createOscillator();
     const loud = audio.createGain();
-    note.type = "triangle";
+    const none = [0, ...PARTIALS.map(() => 0)];
+    note.setPeriodicWave(audio.createPeriodicWave(none, [0, ...PARTIALS]));
     note.frequency.value = pitch;
     loud.gain.setValueAtTime(0, at);
     loud.gain.linearRampToValueAtTime(0.25, at + 0.015);
@@ -197,6 +199,9 @@ function tone(kind?: ClickAct) {
     note.connect(loud).connect(audio.destination);
     note.start(at);
     note.stop(at + 0.14);
+    if (known !== "more") continue;
+    queued.add(note);
+    note.onended = () => queued.delete(note);
   }
 }
 
@@ -269,6 +274,8 @@ function play(data: ArrayBuffer) {
 }
 
 function hush() {
+  for (const note of queued) note.stop();
+  queued.clear();
   for (const source of playing) source.stop();
   playing.clear();
   nextTime = 0;
@@ -599,8 +606,10 @@ function stop(over: boolean) {
     return joined.sit();
   }
   hush();
+  if (live) tone("end");
   for (const track of stream?.getTracks() ?? []) track.stop();
-  void audio.close();
+  const speaker = audio;
+  setTimeout(() => void speaker.close(), 700); // once the tone has been heard
   const old = socket;
   audio = stream = socket = undefined;
   if (old) {
