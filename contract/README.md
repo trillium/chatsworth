@@ -19,6 +19,7 @@ only what is in this folder, so any pair can run together.
 | `/commands.json` | the spoken commands (`Command[]`)                                                 |
 | `/notes.json`    | the spoken notes (`NoteList`)                                                     |
 | `/misses.json`   | `{ on, misses: Miss[] }`, and `/misses/<id>.wav` for a clip                       |
+| `/picks`         | your picks, both ways, over a WebSocket (`PicksMessage`)                          |
 | `/clicks.json`   | whether sounds are listened for, and which (`ClickSetup`)                         |
 | `/codemap/...`   | the Files tab (`codemap.ts`). Optional: a backend without it answers 404          |
 

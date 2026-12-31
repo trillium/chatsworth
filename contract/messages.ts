@@ -71,13 +71,19 @@ export type LoadNow = {
 
 export type Voices = { talk: string; rule: string };
 
-/** How a call that another app holds begins. */
-export type OutsideSettings = {
-  brain: "mate" | "strict";
+/** Your picks, which the server keeps: the same on every page, and how a call that another app holds begins. */
+export type Picks = {
+  /** Absent until you pick: a page's own call then asks Claude, and an app's call its first mate. */
+  brain?: Answerer;
+  /** The model picked for each brain that has some. */
+  models: Partial<Record<BrainId, string>>;
   listen: "open" | "clicks";
   boost: number;
   voices: Voices;
+  instructions: string;
 };
+/** Both ways on `/picks`. A page sends only what changed, and the server tells every page all of it. */
+export type PicksMessage = { t: "picks"; picks: Picks };
 
 export type ToPage =
   | Packet
@@ -124,7 +130,6 @@ export type ToPage =
 /** What a page hears that is in no call of its own. In a call that another app holds, all of `ToPage` as well. */
 export type ToWatcher =
   | { t: "joined"; on: boolean }
-  | { t: "settings"; settings: OutsideSettings }
   | { t: "level"; level: number }
   /** `ago` is how many milliseconds ago it happened, when that was before the page joined. */
   | (ToPage & { ago?: number });

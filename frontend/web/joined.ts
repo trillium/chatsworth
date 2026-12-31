@@ -1,7 +1,6 @@
 // A call that another app holds. The page joins it by itself, is told what already happened, and shows the rest live.
 // Its buttons act on that call. The microphone and the voice stay with the app, and closing the page ends nothing.
-import type { OutsideSettings, ToPage, ToServer, ToWatcher } from "../../contract/messages.ts";
-import { $ } from "./dom.ts";
+import type { ToPage, ToServer, ToWatcher } from "../../contract/messages.ts";
 
 type Page = {
   /** Whether the page is in a call of its own, which comes first. */
@@ -26,15 +25,15 @@ export function joinCalls(page: Page) {
     setTimeout(done, RETRY);
   });
 
-  const send = (m: ToServer | { t: "settings"; settings: OutsideSettings }) => {
+  const send = (m: ToServer) => {
     if (seat?.readyState === 1) seat.send(JSON.stringify(m));
   };
   function leave() {
-    if (joined) page.leave();
-    joined = false;
+    if (!joined) return;
+    joined = false; // first, so that the page shows your picks again and not the call's
+    page.leave();
   }
   function seen(m: ToWatcher) {
-    if (m.t === "settings") return showSettings(m.settings);
     if (m.t === "joined") {
       leave();
       joined = m.on;
@@ -68,27 +67,6 @@ export function joinCalls(page: Page) {
     seat = undefined;
     old?.close();
   }
-
-  // How such calls begin. The server keeps it, so it is the same on every device.
-  const pick = (id: string) => $<HTMLSelectElement>(`o-${id}`);
-  function showSettings({ brain, listen, boost, voices }: OutsideSettings) {
-    pick("brain").value = brain;
-    pick("listen").value = listen;
-    pick("boost").value = String(boost);
-    pick("talk").value = voices.talk;
-    pick("rule").value = voices.rule;
-  }
-  for (const id of ["brain", "listen", "boost", "talk", "rule"])
-    pick(id).onchange = () =>
-      send({
-        t: "settings",
-        settings: {
-          brain: pick("brain").value as OutsideSettings["brain"],
-          listen: pick("listen").value as OutsideSettings["listen"],
-          boost: Number(pick("boost").value),
-          voices: { talk: pick("talk").value, rule: pick("rule").value },
-        },
-      });
 
   return { sit, stand, send, known, on: () => joined };
 }

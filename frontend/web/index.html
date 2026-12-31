@@ -13,7 +13,7 @@
 <h1>Chatsworth</h1>
 <div class="bar"><button type="button" id="go" class="border-hi bg-hi text-paper min-w-[120px] font-semibold">Start call</button>
 <div class="border-line inline-flex overflow-hidden rounded-[10px] border" role="group" aria-label="Who hears you"><button type="button" id="to-strict" class="rounded-[9px] border-0 bg-transparent aria-pressed:bg-hi-soft aria-pressed:font-semibold aria-pressed:inset-ring aria-pressed:inset-ring-hi">Commands</button><button type="button" id="to-brain" class="rounded-[9px] border-0 bg-transparent aria-pressed:bg-hi-soft aria-pressed:font-semibold aria-pressed:inset-ring aria-pressed:inset-ring-hi">Claude</button></div>
-<label>Brain <select id="brain"><option value="claude">Claude</option><option value="mate" disabled>First mate</option><option value="local">Local model</option><option value="tiny">Tiny model</option><option value="strict">Deterministic</option><option value="echo">Echo (no model)</option></select></label>
+<label>Brain <select id="brain"><option value="claude">Claude</option><option value="mate">First mate</option><option value="local">Local model</option><option value="tiny">Tiny model</option><option value="strict">Deterministic</option><option value="echo">Echo (no model)</option></select></label>
 <label>Model <select id="model"></select></label>
 <label>Listen <select id="listen"><option value="open">Hands-free</option><option value="clicks">With clicks</option></select></label></div>
 <p id="status" class="mt-2.5 mb-1">Not in a call.</p><meter id="level" class="w-40" min="0" max="0.3" value="0" title="What your mic hears"></meter>
@@ -92,7 +92,7 @@
 <h2>When you come back</h2>
 <p><label class="flex items-center gap-2.5"><input type="checkbox" id="carry" checked class="size-5"> Carry on a call you left, within the hour</label></p>
 <p class="small" id="mic-says"></p>
-<p class="small">This browser keeps the page as you left it: your choices, the open tab, a draft, and what was said. <button type="button" id="forget-all" class="link">Forget it all</button></p>
+<p class="small">Your picks are kept on the server, the same on every device. This browser keeps the open tab, a draft, what was said and how the page reacts. <button type="button" id="forget-all" class="link">Forget it all</button></p>
 <h2>Make the page react</h2>
 <p class="small">Choose what changes how the page looks when something happens, like a purple flash for a sound you make.</p>
 <div id="effects"></div>
@@ -101,9 +101,7 @@
 <p class="small">One voice for what a brain wrote, another for what the page says by itself. Changes start with the next call.</p>
 <p class="bar"><label>Conversational <select id="voice-talk"></select></label><label>Deterministic <select id="voice-rule"></select></label></p>
 <h2>Calls that another app holds</h2>
-<p class="small">An app can hold a call with its own microphone and speaker and leave the rest to this page. The page then joins that call by itself, on any device it is open on. Such a call begins like this, from the next one on:</p>
-<p class="bar"><label>Answered by <select id="o-brain"><option value="mate">First mate</option><option value="strict">Commands</option></select></label><label>Listen <select id="o-listen"><option value="open">Hands-free</option><option value="clicks">With clicks</option></select></label><label>Boost for sounds <select id="o-boost"><option>1</option><option>2</option><option>4</option><option>8</option></select></label></p>
-<p class="bar"><label>Conversational <select id="o-talk"></select></label><label>Deterministic <select id="o-rule"></select></label></p>
+<p class="small">An app can hold a call with its own microphone and speaker and leave the rest to this page. The page then joins that call by itself, on any device it is open on. Such a call begins with your picks: who answers and its model, how you are heard, the boost for sounds, the voices and the instructions.</p>
 <h2>Instructions the brain gets</h2>
 <p class="small">Change them, then start a new call. The page adds one more rule: put %#%# between the parts of a reply, so the voice can stop after each one and wait for “go next”.</p>
 <textarea id="instructions" rows="5">You are on a voice call. Your reply is read aloud exactly as written, so answer in short spoken sentences, with no lists, links or markup. You have no tools and cannot see the person's files; say so if asked.</textarea>
@@ -120,7 +118,7 @@
 <ul>
 <li><b>To a model:</b> with Claude picked, the text of what you say goes to Anthropic on your Claude login and counts toward your usage. The audio never leaves your own computers. With a local model or Echo, neither do the words. Your first mate gets the text by way of the app that holds the call, and that app says where it goes from there.</li>
 <li><b>Added by Claude Code:</b> besides what is shown per turn, it adds a few lines of its own (today's date, the computer and folder it runs in, your account email). This page cannot show those word for word.</li>
-<li><b>Saved:</b> the notes you leave, the names of the clicks that were heard and, if the settings ask for it, what was not understood with its sound. The server writes no other audio or words to disk. This browser keeps the page as you left it, with what was said, until you start a new call or press “Forget it all”.</li>
+<li><b>Saved:</b> the notes you leave, your picks, the names of the clicks that were heard and, if the settings ask for it, what was not understood with its sound. The server writes no other audio or words to disk. This browser keeps the page as you left it, with what was said, until you start a new call or press “Forget it all”.</li>
 </ul>
 </section>
 </main>

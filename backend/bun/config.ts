@@ -69,6 +69,6 @@ export const config = {
     on: given.keepMisses ?? false,
     folder: resolve(process.env.CHATSWORTH_MISSES ?? resolve(DATA, "misses")),
   },
-  outside: resolve(process.env.CHATSWORTH_OUTSIDE ?? resolve(DATA, "outside.json")), // how an app's calls begin
+  picks: resolve(process.env.CHATSWORTH_PICKS ?? resolve(DATA, "picks.json")), // who answers, and the other picks
   notes: resolve(process.env.CHATSWORTH_NOTES ?? resolve(DATA, "notes.jsonl")),
 };

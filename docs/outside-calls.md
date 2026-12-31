@@ -33,8 +33,9 @@ An app should pass over a message that it does not know.
 
 ## How such a call begins
 
-The Setup tab says who answers first, and whether your words count all the time or only by clicks. The server keeps it in
-`data/outside.json`, so it is the same on every device.
+Such a call begins with your picks, as made on any page: who answers and its model, whether your words count all the time or
+only by clicks, the boost for sounds, the voices and the instructions. The server keeps them in `data/picks.json`. Until you
+pick who answers, an app's call asks the first mate.
 
 Set `"warm": true` in the settings if your app gives up on a call that takes long to begin: the speech program then starts
 with the page, and not with the first call.

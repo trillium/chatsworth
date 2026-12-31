@@ -26,7 +26,7 @@ The page can be installed from the browser's menu. When the server can't be reac
 
 ## Coming back
 
-The browser keeps the page as you left it: your choices, the open tab, a draft and what was said. A call that was cut off,
+Your picks (who answers, its model, how you are heard, the voices and the instructions) are kept on the server, so every page shows the same. The browser keeps the rest of the page as you left it: the open tab, a draft and what was said. A call that was cut off,
 by a locked phone or a reload, goes on by itself when you come back within the hour, and with the same chat for a quarter
 of an hour. Setup has a switch for that, and a button that forgets it all.
 

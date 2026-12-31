@@ -5,8 +5,8 @@ import type WebSocket from "ws";
 import type { FromApp, ToApp, ToPage, ToServer, ToWatcher } from "../../contract/messages.ts";
 import { toneFor } from "../../contract/tones.ts";
 import { call } from "./call.ts";
-import { type Given, keep, settings } from "./outside-settings.ts";
 import { makePast } from "./past.ts";
+import { picks } from "./picks.ts";
 import { makeSound } from "./sound.ts";
 import type { LocalSpeechServer } from "./speech/server.ts";
 
@@ -43,16 +43,12 @@ const MAY: ToServer["t"][] = ["stop", "strict", "use", "go", "press", "draft"];
 /** A page that joins whichever call is on, and the next one as it begins. */
 export function watch(page: WebSocket) {
   pages.add(page);
-  tell(page, { t: "settings", settings: settings() });
   bring(page);
   page.on("error", () => {});
   page.on("close", () => pages.delete(page)); // the call goes on
   page.on("message", (data) => {
-    const m = read<ToServer | { t: "settings"; settings: Given }>(data);
-    if (m?.t === "settings") {
-      keep(m.settings);
-      tellAll({ t: "settings", settings: settings() });
-    } else if (m && MAY.includes(m.t)) current?.press(m);
+    const m = read<ToServer>(data);
+    if (m && MAY.includes(m.t)) current?.press(m);
   });
 }
 
@@ -74,7 +70,7 @@ const LEVEL = 3200; // samples in one reading of how loud the microphone is
 type Result = Extract<FromApp, { type: "result" }>;
 
 function begin(app: WebSocket, speech: LocalSpeechServer) {
-  const start = settings();
+  const { brain = "mate", models, listen, boost, voices, instructions } = picks();
   const past = makePast();
   const asked = new Map<string, (m: Result) => void>();
   const send = (m: ToApp) => {
@@ -91,11 +87,11 @@ function begin(app: WebSocket, speech: LocalSpeechServer) {
   // What a call tells its own page goes to the pages that joined, and the app is told what it needs of it.
   function show(m: ToPage) {
     if (m.t === "note" && m.kind === "error") failed = true;
-    if (m.t === "ready") m.listen = start.listen;
+    if (m.t === "ready") m.listen = listen;
     past.add(m);
     if (current === held) tellAll(m);
     // A filter made for speech can wipe a click out.
-    if (m.t === "ready") send({ type: "ready", filter: start.listen !== "clicks" });
+    if (m.t === "ready") send({ type: "ready", filter: listen !== "clicks" });
     if (m.t === "heard") send({ type: "heard", text: m.text });
     if (m.t === "cut") {
       sound.cut();
@@ -130,7 +126,8 @@ function begin(app: WebSocket, speech: LocalSpeechServer) {
       }),
     said: (text) => send({ type: "said", text: `${text} ` }),
   });
-  press({ t: "start", ...start });
+  const model = brain === "strict" ? undefined : models[brain];
+  press({ t: "start", brain, model, listen, boost, voices, instructions });
 
   return {
     late,

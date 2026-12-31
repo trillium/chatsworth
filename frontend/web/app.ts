@@ -1,10 +1,12 @@
 // The page on your device: the microphone and speaker, the call to the server, and the Voice and Brain tabs.
 import type {
+  Answerer,
   BrainId,
   Brains,
   ClickAct,
   Command,
   NoteList,
+  Picks,
   ToPage,
   ToServer,
 } from "../../contract/messages.ts";
@@ -29,6 +31,7 @@ import { icon } from "./icons.ts";
 import { address, joinCalls } from "./joined.ts";
 import { forgetAll, keepView, recall, remember } from "./keep.ts";
 import { showMisses } from "./misses.ts";
+import { sharedPicks } from "./picks.ts";
 import { clearSounds } from "./sounds.ts";
 
 type Line = {
@@ -51,22 +54,19 @@ const joined = joinCalls({
     showWords("");
     clearSounds();
     $("log").replaceChildren();
-    mateOption()?.removeAttribute("disabled");
     go.textContent = "End call";
     status("Joining a call that another app holds…");
   },
   leave() {
     settle();
-    mateOption()?.setAttribute("disabled", "");
-    ownBrain();
     input("listen").disabled = false;
-    input("listen").value = "open";
-    keptChoice("listen");
+    showPicks();
     wordsBox(live, byClick());
   },
   receive: (m) => receive(m),
   level: (level) => micLevel(level),
 });
+const picks = sharedPicks(showPicks);
 const input = (id: string) => $<HTMLSelectElement | HTMLTextAreaElement>(id);
 let live = false; // in a call
 let clicking = false; // and by clicks
@@ -89,28 +89,10 @@ const WHERE: Record<string, string> = {
   claude: "Claude, by way of Claude Code on the server.",
   local: "A local model on the server.",
   tiny: "A tiny model. Quick, but often wrong.",
-  mate: "Your first mate, through the app that holds the call.",
+  mate: "Your first mate, in a call that an app holds. This page's own calls ask Claude.",
   strict: "Nobody. The page matches your words against its list of commands.",
   echo: "Nobody. It repeats you.",
 };
-
-// Choices kept in this browser, where it allows that.
-function keepChoice(id: string) {
-  try {
-    localStorage.setItem(id, input(id).value);
-  } catch {
-    /* private window */
-  }
-}
-function keptChoice(id: string) {
-  const start = input(id).value;
-  try {
-    input(id).value = localStorage.getItem(id) ?? start;
-  } catch {
-    /* private window */
-  }
-  if (!input(id).value) input(id).value = start;
-}
 
 function pickBrain() {
   const brain = input("brain").value;
@@ -118,12 +100,13 @@ function pickBrain() {
   $("model").replaceChildren(...models.map((m) => new Option(m, m)));
   const label = $("model").closest("label");
   if (label) label.hidden = !models.length;
+  const picked = picks.now()?.models[brain as BrainId];
+  if (picked && models.includes(picked)) input("model").value = picked;
   $("where").textContent = WHERE[brain];
 }
 
 // The switch: Commands answers only what is on the list, and the other side is the brain you last used.
 let other = "claude";
-const mateOption = () => $("brain").querySelector<HTMLOptionElement>("[value=mate]");
 function showSwitch() {
   const brain = input("brain").value;
   if (brain !== "strict") other = brain;
@@ -134,9 +117,9 @@ function showSwitch() {
 }
 function pickedBrain() {
   pickBrain();
+  picks.pick({ brain: input("brain").value as Answerer });
   if (joined.on()) return answerWith();
   showSwitch();
-  keepChoice("brain");
 }
 const flip = (on: boolean) => {
   if (live) return tell({ t: "strict", on, brain: other });
@@ -149,41 +132,46 @@ $("to-brain").onclick = () => flip(false);
 const answerWith = () =>
   tell({ t: "use", brain: input("brain").value, model: input("model").value });
 $("model").onchange = () => {
+  picks.pick({ models: { [input("brain").value]: input("model").value } });
   if (joined.on()) answerWith();
 };
 $("brain").onchange = pickedBrain;
-/** The pick for this page's own calls. */
-function ownBrain() {
-  input("brain").value = "claude";
-  keptChoice("brain");
-  pickBrain();
-  showSwitch();
-}
-ownBrain();
-fetch("/brains.json")
+pickBrain();
+showSwitch();
+const listed = fetch("/brains.json")
   .then((r) => r.json())
   .then((list) => {
     brains = list;
     pickBrain();
-    keptChoice("model");
   });
 const voiceList = () => Object.entries(VOICES).map(([v, name]) => new Option(name, v));
-for (const id of ["o-talk", "o-rule"]) $(id).replaceChildren(...voiceList());
-for (const [id, start] of [
-  ["voice-talk", "F1"],
-  ["voice-rule", "M1"],
-]) {
-  $(id).replaceChildren(...voiceList());
-  input(id).value = start;
-  keptChoice(id);
-  $(id).onchange = () => keepChoice(id);
-}
+for (const id of ["voice-talk", "voice-rule"]) $(id).replaceChildren(...voiceList());
+input("voice-rule").value = "M1";
+const pickVoices = () =>
+  picks.pick({ voices: { talk: input("voice-talk").value, rule: input("voice-rule").value } });
+$("voice-talk").onchange = pickVoices;
+$("voice-rule").onchange = pickVoices;
+$("listen").onchange = () => picks.pick({ listen: input("listen").value as Picks["listen"] });
+$("boost").onchange = () => picks.pick({ boost: Number(input("boost").value) });
+$("instructions").onchange = () => picks.pick({ instructions: input("instructions").value });
 
-for (const id of ["listen", "boost", "instructions"]) {
-  keptChoice(id);
-  $(id).onchange = () => keepChoice(id);
+/** What the server keeps, on the page. In a call, the top of the page shows what that call has instead. */
+function showPicks() {
+  const now = picks.now();
+  if (!now) return;
+  if (!audio && !joined.on()) {
+    input("brain").value = now.brain ?? "claude";
+    pickBrain();
+    showSwitch();
+    input("listen").value = now.listen;
+    wordsBox(live, byClick());
+  }
+  input("boost").value = String(now.boost);
+  input("voice-talk").value = now.voices.talk;
+  input("voice-rule").value = now.voices.rule;
+  const box = input("instructions");
+  if (document.activeElement !== box) box.value = now.instructions;
 }
-$("model").onchange = () => keepChoice("model");
 
 // Short notes, over whatever is playing.
 function tone(kind?: ClickAct) {
@@ -521,6 +509,7 @@ function micLevel(level: number) {
 async function start() {
   go.disabled = true;
   joined.stand();
+  await Promise.all([picks.known, listed.catch(() => {})]); // or a call could begin with the wrong picks
   chat = recall("chat", "");
   carrying = chat !== "";
   if (!carrying) {
@@ -556,13 +545,15 @@ async function start() {
     const ws = new WebSocket(address("call"));
     socket = ws;
     ws.binaryType = "arraybuffer";
+    const shown = input("brain").value;
+    const own = shown === "mate" ? "claude" : shown; // no first mate on a call of this page's own
     ws.onopen = () =>
       tell({
         t: "start",
-        brain: input("brain").value,
+        brain: own,
         listen: clicking ? "clicks" : "open",
         boost: Number(input("boost").value),
-        model: input("model").value,
+        model: own === shown ? input("model").value : picks.now()?.models.claude,
         voices: { talk: input("voice-talk").value, rule: input("voice-rule").value },
         instructions: input("instructions").value,
         chat,
@@ -608,6 +599,7 @@ function stop(over: boolean) {
     old.close();
   }
   settle();
+  if (over) showPicks(); // a call that was only cut off keeps what it had, to be carried on
   joined.sit();
 }
 // What a call leaves behind on the page, its own or one that it joined.

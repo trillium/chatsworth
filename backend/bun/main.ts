@@ -13,6 +13,7 @@ import { config } from "./config.ts";
 import { readClip, readMisses } from "./misses.ts";
 import { KINDS, readNotes } from "./notes.ts";
 import { answer, watch } from "./outside.ts";
+import { share } from "./picks.ts";
 import { localSpeechServer } from "./speech/server.ts";
 import { style } from "./styles.ts";
 import { talon } from "./talon.ts";
@@ -84,10 +85,11 @@ function handle(request: IncomingMessage, response: ServerResponse) {
 
 const sockets = new WebSocketServer({ noServer: true, maxPayload: 65536 });
 const apps = new WebSocketServer({ noServer: true, maxPayload: 4_194_304 }); // an app can tell a lot as it starts
-/** The page's own call, a page that joins an app's call, and the app. */
+/** The page's own call, a page that joins an app's call, the picks that pages share, and the app. */
 const DOORS: Record<string, [WebSocketServer, (socket: WebSocket) => void] | undefined> = {
   "/call": [sockets, (browser) => void call(browser, speech)],
   "/watch": [sockets, watch],
+  "/picks": [sockets, share],
   "/outside": [apps, (app) => answer(app, speech)],
 };
 if (config.warm) speech.ready().catch(() => {}); // or the first call waits for it, which an app may not do

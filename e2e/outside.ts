@@ -1,7 +1,15 @@
 // A stand-in for an app that holds a call, and for a page that watches one.
 import { readFileSync } from "node:fs";
 import WebSocket from "ws";
-import type { FromApp, ToApp, ToPage, ToServer, ToWatcher } from "../contract/messages.ts";
+import type {
+  FromApp,
+  Picks,
+  PicksMessage,
+  ToApp,
+  ToPage,
+  ToServer,
+  ToWatcher,
+} from "../contract/messages.ts";
 import { wavOf } from "./audio.ts";
 
 const PIECE = 3200; // a tenth of a second
@@ -93,7 +101,23 @@ holdCall.watch = async (url: string) => {
   return {
     until: <T extends ToWatcher["t"]>(t: T, fits: (m: Seen<T>) => boolean = () => true) =>
       next(t, (m): m is Seen<T> => m.t === t && fits(m as Seen<T>)),
-    send: (m: ToServer | { t: "settings"; settings: unknown }) => socket.send(JSON.stringify(m)),
+    send: (m: ToServer) => socket.send(JSON.stringify(m)),
     close: () => socket.close(),
   };
 };
+
+/** Changes your picks as a page would, and gives all of them as the server then tells them. */
+export async function pick(url: string, change: Partial<Picks>): Promise<Picks> {
+  const socket = await open(url, "picks");
+  const told: Picks[] = [];
+  const changed = new Promise<Picks>((done) => {
+    socket.on("message", (data) => {
+      told.push((JSON.parse(String(data)) as PicksMessage).picks);
+      if (told.length === 1) socket.send(JSON.stringify({ t: "picks", picks: change }));
+      else done(told[1] as Picks);
+    });
+  });
+  const picks = await changed;
+  socket.close();
+  return picks;
+}

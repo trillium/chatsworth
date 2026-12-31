@@ -28,6 +28,7 @@ import { watchMisses } from "./misses.ts";
 import { type NoteStart, noteFor, saveNote, takeBack } from "./notes.ts";
 import { makeParking } from "./parking.ts";
 import { BREAK, inParts } from "./parts.ts";
+import { picks } from "./picks.ts";
 import type { LocalSpeechServer } from "./speech/server.ts";
 import type { OpenSocket, VoiceEvents, VoiceSession } from "./speech/session.ts";
 import { openLocalVoice } from "./speech/voice.ts";
@@ -50,6 +51,8 @@ const UNDONE = {
   slow: "I'm still working on it, and will put the answer in our conversation.",
 };
 const isBrain = (name: string): name is BrainId => Object.hasOwn(BRAINS, name);
+/** The model to use when a brain is switched to by name. */
+const modelOf = (brain: BrainId) => picks().models[brain] ?? BRAINS[brain].models[0];
 
 type Choice = { brain: BrainId; model?: string };
 
@@ -491,7 +494,7 @@ export function call(browser: WebSocket, speech: LocalSpeechServer, app?: App) {
     strict = on;
     if (!on) closeNote(true);
     if (!on && choice.brain === "echo" && canUse(name) && name !== "echo")
-      setBrain({ brain: name, model: BRAINS[name].models[0] });
+      setBrain({ brain: name, model: modelOf(name) });
     else mode();
   }
 
@@ -712,19 +715,19 @@ export function call(browser: WebSocket, speech: LocalSpeechServer, app?: App) {
     }
     if (command.id === "local") {
       strict = false;
-      setBrain({ brain: "local", model: BRAINS.local.models[0] });
+      setBrain({ brain: "local", model: modelOf("local") });
       return tell(turn, "A local model is thinking now.");
     }
     if (command.id === "tiny") {
       strict = false;
-      setBrain({ brain: "tiny", model: BRAINS.tiny.models[0] });
+      setBrain({ brain: "tiny", model: modelOf("tiny") });
       return tell(turn, "The tiny model is thinking now.");
     }
     if (command.id === "claude") {
       const back = strict && choice.brain === "claude";
       strict = false;
       if (back) mode();
-      else setBrain({ brain: "claude", model: BRAINS.claude.models[0] });
+      else setBrain({ brain: "claude", model: modelOf("claude") });
       return tell(turn, "Claude is thinking now.");
     }
     if (command.id === "timing")

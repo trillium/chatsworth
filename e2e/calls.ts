@@ -5,7 +5,7 @@ import { readFileSync } from "node:fs";
 import WebSocket from "ws";
 import type { Answerer, Packet, Stage, ToPage, ToServer } from "../contract/messages.ts";
 import { makeAudio, wavOf } from "./audio.ts";
-import { holdCall } from "./outside.ts";
+import { holdCall, pick } from "./outside.ts";
 import { type Server, startServer } from "./server.ts";
 
 const PIECE = 3200; // a tenth of a second
@@ -241,10 +241,9 @@ const CALLS: Record<string, (server: Server) => Promise<void>> = {
     call.say("end");
     await call.until("end");
 
-    // Only commands, by clicks, as the page can ask for. Its tone comes as sound.
+    // Only commands, by clicks, as you can pick on any page. Its tone comes as sound.
     const page = await holdCall.watch(url);
-    page.send({ t: "settings", settings: { brain: "strict", listen: "clicks" } });
-    await page.until("settings", (m) => m.settings.brain === "strict");
+    await pick(url, { brain: "strict", listen: "clicks" });
     const strict = await holdCall(url);
     assert.equal(strict.filter, false);
     await page.until("joined", (m) => m.on);
@@ -263,7 +262,17 @@ const CALLS: Record<string, (server: Server) => Promise<void>> = {
     page.send({ t: "stop" });
     await strict.until("end");
     await page.until("joined", (m) => !m.on);
-    page.send({ t: "settings", settings: { brain: "mate", listen: "open" } });
+    // Claude and its model, as picked on a page, answer the next call an app holds.
+    const picked = await pick(url, {
+      brain: "claude",
+      models: { claude: "haiku" },
+      listen: "open",
+    });
+    assert.equal(picked.models.claude, "haiku");
+    const haiku = await holdCall(url);
+    await page.until("brain", (m) => m.brain === "claude" && m.model === "haiku");
+    page.send({ t: "stop" });
+    await haiku.until("end");
     page.close();
   },
   async tiny({ url }) {
