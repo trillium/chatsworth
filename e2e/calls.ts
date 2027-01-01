@@ -296,6 +296,22 @@ const CALLS: Record<string, (server: Server) => Promise<void>> = {
     });
     try {
       const call = await dial(server.url, "strict");
+      // Asked for by voice: the words are typed and submitted, which takes the same path as speech to text.
+      const typed = await dial(server.url, "strict", undefined, undefined, 0, "clicks");
+      typed.send({ t: "press", do: "start" });
+      typed.send({ t: "press", do: "stop" });
+      await typed.pause(2);
+      typed.send({ t: "draft", text: "Switch to Claude." });
+      typed.send({ t: "press", do: "submit" });
+      const sound = await typed.packet("sound", 40);
+      assert.ok(
+        sound.facts?.some(
+          ([key, value]) => key === "Said" && value === "Hosted models are off. Say hosted on.",
+        ),
+        "the refusal is read out",
+      );
+      assert.ok(!typed.seen.some((m) => m.t === "brain" && m.brain !== "strict"));
+      typed.hangUp();
       call.send({ t: "use", brain: "claude" });
       await call.until("the refusal", (m) => JSON.stringify(m).includes("Hosted models are off"));
       assert.ok(!call.seen.some((m) => m.t === "brain" && m.brain === "claude"));

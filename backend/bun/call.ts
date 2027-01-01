@@ -126,6 +126,8 @@ type Mouth = {
   sentences: number;
   begun: number;
   first?: number;
+  /** What the page itself said, when it said it: a command's answer. */
+  said?: string;
   part?: Part;
   /** What to do once this part's sound is whole; until then it stays quiet. */
   after?: () => void;
@@ -296,7 +298,7 @@ export function call(browser: WebSocket, speech: LocalSpeechServer, app?: App) {
     mouth.made += m.ms ?? 0;
     mouth.audio += m.audioMs ?? 0;
     mouth.sentences++;
-    const { turn, at, part, after } = mouth;
+    const { turn, at, part, after, said } = mouth;
     packet(turn, "sound", {
       title: "Text to speech",
       ms: mouth.made,
@@ -305,6 +307,7 @@ export function call(browser: WebSocket, speech: LocalSpeechServer, app?: App) {
       facts: [
         ["Done by", "Supertonic, on the server"],
         ["Voice", inTalk() ? `${voices.talk}, conversational` : `${voices.rule}, deterministic`],
+        ...(said ? [["Said", said] as [string, string]] : []),
         ["Sentences", String(mouth.sentences)],
         ["Made", `${s1(mouth.audio)} of sound in ${s1(mouth.made)}`],
         ["First sound after", s1((mouth.first ?? Date.now()) - at)],
@@ -391,7 +394,7 @@ export function call(browser: WebSocket, speech: LocalSpeechServer, app?: App) {
 
   // Reads out words that no model wrote.
   function tell(turn: Turn, text: string) {
-    mouth = { turn, at: Date.now(), made: 0, audio: 0, sentences: 0, begun: 0 };
+    mouth = { turn, at: Date.now(), made: 0, audio: 0, sentences: 0, begun: 0, said: text };
     session?.sendResult("command", text, true);
   }
 

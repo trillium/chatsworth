@@ -31,6 +31,10 @@ chmodSync(config.claude.command, 0o755);
 const STRONG = "the-strongest";
 // The strongest model files and looks into the log; any other one answers in words only.
 const local = standInOllama((asked: Asked) => {
+  if (asked.model === "chatty")
+    return asked.messages.some((m) => m.tool_name)
+      ? { content: "We chose A.%#%#Also B." }
+      : { content: "Let me look.", calls: [["search_log", { words: "cat" }]] };
   if (asked.model === "no-tools")
     return asked.tools
       ? { error: "registry.ollama.ai/library/no-tools does not support tools" }
@@ -212,4 +216,20 @@ test("a kept local model that the settings no longer list is replaced by the fir
   const strongest = makeBrain({ brain: "local", model: STRONG, instructions: "" });
   expect(strongest.label).toContain(STRONG);
   strongest.close();
+});
+
+test("words that the planner says before it calls a function are kept, and a part ends them", async () => {
+  config.smart.local = "chatty";
+  const planner = makeBrain({
+    brain: "local",
+    model: "chatty",
+    instructions: "",
+    functions: PLANNER,
+  });
+  const sent: string[] = [];
+  const reply = await planner.reply("what did we decide?", (piece) => sent.push(piece));
+  planner.close();
+  config.smart.local = STRONG;
+  expect(reply).toBe("Let me look.%#%#We chose A.%#%#Also B.");
+  expect(sent.join("")).toBe(reply);
 });

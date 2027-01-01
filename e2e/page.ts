@@ -264,6 +264,14 @@ const TESTS: Tests = {
     assert.equal(await page.isVisible("#hosted-refused"), true);
     await page.screenshot({ path: shot("phone-refusal") });
     assert.equal((await pick(url, {})).brain, "echo");
+    // In a call on commands only, the refused press puts the list back to what the call is on.
+    await page.click("#go");
+    await page.waitForSelector(".packet.played");
+    await page.click("#to-strict");
+    await page.waitForSelector("#to-strict[aria-pressed=true]");
+    await page.selectOption("#brain", "claude");
+    assert.equal(await page.inputValue("#brain"), "strict");
+    await page.click("#go");
     await page.selectOption("#hosted", "on");
     await page.waitForSelector("#hosted-refused", { state: "hidden" });
     await page.selectOption("#brain", "claude");

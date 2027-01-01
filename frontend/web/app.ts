@@ -445,6 +445,7 @@ function receive(m: ToPage & { ago?: number }) {
   if (m.t === "load") loadNow(m);
   if (m.t === "brain") {
     input("brain").value = m.brain;
+    chosen = m.brain; // a refused pick goes back to who is listening in this call
     if (m.other && joined.on()) other = m.other;
     pickBrain();
     showSwitch();

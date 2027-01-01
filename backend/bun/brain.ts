@@ -12,6 +12,7 @@ import { DOOR, DOOR_FILE } from "./door.ts";
 import { BASE, runCall, type ToolCall, toolsOf } from "./functions.ts";
 import { hostedEpoch, hostedOn, startHosted, strongestLocal } from "./hosted.ts";
 import type { Called } from "./log.ts";
+import { BREAK } from "./parts.ts";
 import { CAN_LOOK } from "./planner.ts";
 
 // Claude Code runs in this folder, which stays empty.
@@ -586,7 +587,11 @@ function local(
           if (!calls.length) break;
           settled();
           state({ phase: "writing", detail: "It is calling functions." });
-          reply = ""; // words that came before a call are not the answer
+          // Words that came before a call were already sent on: they are kept, and a part ends them.
+          if (reply) {
+            reply += BREAK;
+            delta(BREAK);
+          }
           messages.push({ role: "assistant", content: "", tool_calls: calls });
           for (const call of calls) {
             const { name, text: said } = runCall(call, functions, m, watch);
