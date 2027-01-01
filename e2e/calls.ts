@@ -299,12 +299,23 @@ const CALLS: Record<string, (server: Server) => Promise<void>> = {
       call.send({ t: "use", brain: "claude" });
       await call.until("the refusal", (m) => JSON.stringify(m).includes("Hosted models are off"));
       assert.ok(!call.seen.some((m) => m.t === "brain" && m.brain === "claude"));
+      // The Claude button beside Commands is refused as well, and commands-only mode stays.
+      const refusals = () =>
+        call.seen.filter((m) => JSON.stringify(m).includes("Hosted models are off"));
+      const asked = refusals().length;
+      call.send({ t: "strict", on: false, brain: "claude" });
+      await call.until("a second refusal", () => refusals().length > asked);
+      assert.ok(!call.seen.some((m) => m.t === "brain" && m.brain !== "strict"));
       call.say("hostedOn");
       await call.until("the tone", (m) => m.t === "tone" && m.kind === "hosted");
       await call.packet("played");
       await call.pause(4);
       call.send({ t: "use", brain: "claude", model: "haiku" });
       await call.until("Claude", (m) => m.t === "brain" && m.brain === "claude");
+      call.say("question");
+      assert.ok((await call.packet("reply", 60)).text, "Claude answers once it is asked");
+      await call.packet("played");
+      await call.pause(4);
       call.say("hostedOff");
       await call.until("a local model", (m) => m.t === "brain" && m.brain === "local");
       await call.packet("played");

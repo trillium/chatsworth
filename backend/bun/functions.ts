@@ -1,5 +1,6 @@
 // The functions a level can call. A spoken command, a local model and Claude all call the same ones,
 // with plain arguments. Each answers in words that can be read out: the first line, then a line for each item.
+import type { Watch } from "./brain.ts";
 import { dayOf, lastTurns, searchLog, written } from "./log.ts";
 import { KINDS, keep, topicOf, topics, under } from "./records.ts";
 
@@ -149,4 +150,35 @@ export function callFn(name: string, given: unknown, allowed?: string[]) {
   } catch (error) {
     return { ok: false, text: `${name} failed: ${error instanceof Error ? error.message : error}` };
   }
+}
+
+/** A function call as Ollama writes it. */
+export type ToolCall = { function: { name: string; arguments: unknown } };
+/** The functions as a local model is offered them. */
+export const toolsOf = (names: string[]) =>
+  named(names).map((fn) => ({
+    type: "function",
+    function: { name: fn.name, description: fn.does, parameters: schemaOf(fn) },
+  }));
+/** A model may send arguments as text that is not JSON: then there are none, and the call says what is missing. */
+export const argsOf = (given: unknown) => {
+  if (typeof given !== "string") return given;
+  try {
+    return JSON.parse(given);
+  } catch {
+    return {};
+  }
+};
+/** Makes one call for a local model, and tells `watch` what it asked and what came of it. */
+export function runCall(call: ToolCall, allowed: string[], by: string, watch: Watch) {
+  const { name } = call.function;
+  const args = argsOf(call.function.arguments);
+  const result = callFn(name, args, allowed);
+  watch({
+    title: `It called ${name}`,
+    text: `${JSON.stringify(args)}\n\n${result.text}`,
+    called: { name, args, ok: result.ok, by },
+    answered: result.text,
+  });
+  return { name, ...result };
 }

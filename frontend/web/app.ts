@@ -117,10 +117,14 @@ function pickBrain() {
 
 // The switch: Commands answers only what is on the list, and the other side is the brain you last used.
 let other = "claude";
+const hostedOff = () => picks.now()?.hosted === false;
+/** The side that the switch goes back to: Claude is not one while hosted models are off. */
+const backTo = () => (other === "claude" && hostedOff() ? "local" : other);
+let chosen = "claude"; // what the list held when a pick was last accepted
 function showSwitch() {
   const brain = input("brain").value;
   if (brain !== "strict") other = brain;
-  const name = $("brain").querySelector(`[value=${other}]`)?.textContent;
+  const name = $("brain").querySelector(`[value=${backTo()}]`)?.textContent;
   $("to-brain").textContent = name ?? other;
   $("to-strict").setAttribute("aria-pressed", String(brain === "strict"));
   $("to-brain").setAttribute("aria-pressed", String(brain !== "strict"));
@@ -129,19 +133,23 @@ function showSwitch() {
 const shownBrain = (now: Picks) =>
   (now.brain ?? "claude") === "claude" && !now.hosted ? "local" : (now.brain ?? "claude");
 function pickedBrain() {
-  const now = picks.now();
-  if (input("brain").value === "claude" && now && !now.hosted) {
-    input("brain").value = shownBrain(now);
+  // Asking for Claude while hosted models are off changes nothing, on the page or on the server.
+  if (input("brain").value === "claude" && hostedOff()) {
+    input("brain").value = chosen;
     $("hosted-refused").hidden = false;
+    pickBrain();
+    return showSwitch();
   }
+  chosen = input("brain").value;
+  $("hosted-refused").hidden = true;
   pickBrain();
   picks.pick({ brain: input("brain").value as Answerer });
   if (joined.on()) return answerWith();
   showSwitch();
 }
 const flip = (on: boolean) => {
-  if (live) return tell({ t: "strict", on, brain: other });
-  input("brain").value = on ? "strict" : other;
+  if (live) return tell({ t: "strict", on, brain: backTo() });
+  input("brain").value = on ? "strict" : backTo();
   pickedBrain();
 };
 $("to-strict").onclick = () => flip(true);
@@ -180,14 +188,16 @@ function showPicks() {
   if (!now) return;
   if (!audio && !joined.on()) {
     input("brain").value = shownBrain(now);
+    chosen = input("brain").value;
     pickBrain();
     showSwitch();
     input("listen").value = now.listen;
     wordsBox(live, byClick());
   }
   input("hosted").value = now.hosted ? "on" : "off";
-  $("hosted-refused").hidden = true;
+  if (now.hosted) $("hosted-refused").hidden = true;
   $("hosted-note").hidden = !now.hosted;
+  showSwitch();
   input("boost").value = String(now.boost);
   input("voice-talk").value = now.voices.talk;
   input("voice-rule").value = now.voices.rule;

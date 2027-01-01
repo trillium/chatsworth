@@ -1,8 +1,8 @@
 // The page in a headless browser, whose microphone plays the test speech. Pictures go to e2e/shots.
-// bun e2e/page.ts [flow] [strict] [notes] [buttons] [sounds] [joined] [back] [map] [samples]
+// bun e2e/page.ts [flow] [strict] [notes] [buttons] [sounds] [joined] [back] [refusal] [map] [samples]
 import assert from "node:assert/strict";
 import { open, PHONE, run, shot, type Tests, WIDE } from "./browser.ts";
-import { holdCall } from "./outside.ts";
+import { holdCall, pick } from "./outside.ts";
 
 const TESTS: Tests = {
   async flow({ url }) {
@@ -247,6 +247,30 @@ const TESTS: Tests = {
     await gone.page.screenshot({ path: shot("phone-unreachable") });
     await gone.page.context().browser()?.close();
   },
+  // With hosted models off, asking for Claude changes nothing: the list, the server's picks and the switch stay.
+  async refusal({ url }) {
+    const { page, close } = await open(url, "question", PHONE);
+    await page.waitForFunction(
+      () => document.querySelector<HTMLSelectElement>("#hosted")?.value === "off",
+    );
+    assert.equal(await page.innerText("#to-brain"), "Local model", "Claude is not on the switch");
+    // With nothing picked, a refused press stores nothing, so a call an app holds still asks its first mate.
+    await page.selectOption("#brain", "claude");
+    assert.equal(await page.inputValue("#brain"), "local");
+    assert.equal((await pick(url, {})).brain, undefined);
+    await page.selectOption("#brain", "echo");
+    await page.selectOption("#brain", "claude");
+    assert.equal(await page.inputValue("#brain"), "echo");
+    assert.equal(await page.isVisible("#hosted-refused"), true);
+    await page.screenshot({ path: shot("phone-refusal") });
+    assert.equal((await pick(url, {})).brain, "echo");
+    await page.selectOption("#hosted", "on");
+    await page.waitForSelector("#hosted-refused", { state: "hidden" });
+    await page.selectOption("#brain", "claude");
+    assert.equal(await page.inputValue("#brain"), "claude");
+    assert.equal((await pick(url, {})).brain, "claude");
+    await close();
+  },
   async samples({ url }) {
     const { page, close } = await open(url, "room", PHONE);
     await page.selectOption("#brain", "echo");
@@ -307,4 +331,8 @@ const TESTS: Tests = {
   },
 };
 
-await run(TESTS, (name) => ({ map: name === "map", detector: name === "sounds" }));
+await run(TESTS, (name) => ({
+  map: name === "map",
+  detector: name === "sounds",
+  hosted: name !== "refusal",
+}));

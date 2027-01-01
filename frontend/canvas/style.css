@@ -35,6 +35,7 @@
     --color-dim: #b8b1a1;
     --color-line: #4a453b;
     --color-soft: #2a2722;
+    --color-warn: #f0a878;
     @apply bg-bar text-ink relative z-2 w-full flex-none px-3;
     padding-bottom: max(10px, env(safe-area-inset-bottom));
     touch-action: manipulation;
@@ -105,7 +106,7 @@
       @apply flex-[0_1_auto] px-2.5 text-sm leading-tight;
     }
     #who .mark {
-      @apply text-warn text-[10px] font-semibold;
+      @apply text-warn text-xs font-semibold;
     }
     #go {
       @apply bg-hi min-w-26 text-[17px] text-white;

@@ -11,6 +11,7 @@ import { PLANNER } from "../functions.ts";
 import { HOSTED_OFF, HostedOff, hostedOn, largest, startHosted } from "../hosted.ts";
 import { logLine } from "../log.ts";
 import { picks, update } from "../picks.ts";
+import { CAN_LOOK } from "../planner.ts";
 import { readKept } from "../records.ts";
 import { type Asked, filing, standInOllama } from "./stand-ins/ollama.ts";
 
@@ -30,6 +31,10 @@ chmodSync(config.claude.command, 0o755);
 const STRONG = "the-strongest";
 // The strongest model files and looks into the log; any other one answers in words only.
 const local = standInOllama((asked: Asked) => {
+  if (asked.model === "no-tools")
+    return asked.tools
+      ? { error: "registry.ollama.ai/library/no-tools does not support tools" }
+      : { content: "Answered without functions." };
   if (asked.model !== STRONG) return { content: "A local model here." };
   if (asked.messages.some((m) => m.tool_name === "search_log"))
     return { content: "We decided on the cat." };
@@ -165,4 +170,46 @@ test("the strongest local model is the largest one Ollama holds", () => {
     }),
   ).toBe("big");
   expect(largest({})).toBeUndefined();
+});
+
+test("a planner whose model needs no function is asked once, so its words are written once", async () => {
+  local.asked.length = 0;
+  config.smart.local = "plain";
+  const planner = makeBrain({
+    brain: "local",
+    model: "plain",
+    instructions: "",
+    functions: PLANNER,
+  });
+  expect(await planner.reply("hello there")).toBe("A local model here.");
+  planner.close();
+  config.smart.local = STRONG;
+  expect(local.asked.filter((asked) => asked.model === "plain")).toHaveLength(1);
+});
+
+test("the largest model may not call functions: it answers again without them, and is not told it has them", async () => {
+  local.asked.length = 0;
+  config.smart.local = "no-tools";
+  const planner = makeBrain({
+    brain: "local",
+    model: "no-tools",
+    instructions: `Be brief.\n\n${CAN_LOOK}`,
+    functions: PLANNER,
+  });
+  expect(await planner.reply("what did we decide?")).toBe("Answered without functions.");
+  planner.close();
+  config.smart.local = STRONG;
+  const [refused, second] = local.asked.filter((asked) => asked.model === "no-tools");
+  expect(refused?.tools).toBeDefined();
+  expect(second?.tools).toBeUndefined();
+  expect(second?.messages[0]?.content).toBe("Be brief.\n\n");
+});
+
+test("a kept local model that the settings no longer list is replaced by the first one, and the strongest is kept", () => {
+  const gone = makeBrain({ brain: "local", model: "a-model-since-removed", instructions: "" });
+  expect(gone.label).toContain(config.ollama.models[0] as string);
+  gone.close();
+  const strongest = makeBrain({ brain: "local", model: STRONG, instructions: "" });
+  expect(strongest.label).toContain(STRONG);
+  strongest.close();
 });

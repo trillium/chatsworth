@@ -70,8 +70,8 @@ app can do, one file an ability, is in [.capabilities](.capabilities/README.md).
   `data/notes.jsonl`.
 
 Short tones say where you are: three rising notes when the call is on and three falling when it ends, one high note when
-your words are taken, two of the same note when there is more of the reply to hear, and four soft notes when hosted
-models are switched on.
+your words are taken, two of the same note when there is more of the reply to hear, and four notes when
+hosted models are switched on and when a call begins that one may hear.
 
 What you say over the voice counts. It is taken for the voice heard back only if it began while the voice could be heard,
 repeats its words in order, and is no command.
