@@ -283,19 +283,15 @@ const CALLS: Record<string, (server: Server) => Promise<void>> = {
     });
     try {
       const call = await dial(server.url, "strict");
-      call.say("claude");
+      call.send({ t: "use", brain: "claude" });
       await call.until("the refusal", (m) => JSON.stringify(m).includes("Hosted models are off"));
       assert.ok(!call.seen.some((m) => m.t === "brain" && m.brain === "claude"));
-      await call.packet("played");
-      await call.pause(4);
       call.say("hostedOn");
       await call.until("the tone", (m) => m.t === "tone" && m.kind === "hosted");
       await call.packet("played");
       await call.pause(4);
-      call.say("claude");
+      call.send({ t: "use", brain: "claude", model: "haiku" });
       await call.until("Claude", (m) => m.t === "brain" && m.brain === "claude");
-      await call.packet("played");
-      await call.pause(4);
       call.say("hostedOff");
       await call.until("a local model", (m) => m.t === "brain" && m.brain === "local");
       call.hangUp();
