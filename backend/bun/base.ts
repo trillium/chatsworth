@@ -1,9 +1,9 @@
-// The base level's brain: it files what you say by calling functions. A local model is asked first, and a Claude
-// model stands by. What you hear is what the functions answered, never a model's own claim that something was saved.
+// The base level's brain: it files what you say by calling functions. A local model is asked first, and a model
+// stands by: Claude while hosted models are on, a local model while they are off. What you hear is what the functions answered, never a model's own claim that something was saved.
 import type { ChatMessage } from "../../contract/messages.ts";
 import type { Brain, State, Watch } from "./brain.ts";
 import { config } from "./config.ts";
-import { BASE, callFn, named, schemaOf } from "./functions.ts";
+import { BASE, runCall, type ToolCall, toolsOf } from "./functions.ts";
 
 export const BASE_INSTRUCTIONS = `You keep a person's spoken notes. Each message is something they said out loud, as speech to text wrote it down.
 Everything they say is either something to keep, or a question about what they have kept.
@@ -20,7 +20,6 @@ const ROUNDS = 3; // times a model may try again when its calls did not work
 const WAIT_MS = 60000; // for one answer, which the first time includes loading the model
 const TURNS = 4; // earlier things said that go along each time, with the calls they led to
 
-type ToolCall = { function: { name: string; arguments: unknown } };
 type Message =
   | ChatMessage
   | { role: "assistant"; content: string; tool_calls: ToolCall[] }
@@ -35,24 +34,13 @@ type Answer = {
 /** A call that was made for what you just said, what the function answered, and in which round of asking. */
 type Made = { name: string; ok: boolean; said: string; round: number };
 
-const tools = named(BASE).map((fn) => ({
-  type: "function",
-  function: { name: fn.name, description: fn.does, parameters: schemaOf(fn) },
-}));
+const tools = toolsOf(BASE);
 const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
 // A model that can't make a call often writes it out as its answer instead.
 const writtenOut = (content: string) =>
   /<tool_call>|<invoke\b|<parameter\b|^\s*(```(json)?\s*)?\{\s*"(name|function|tool)"\s*:/.test(
     content,
   );
-const argsOf = (given: unknown) => {
-  if (typeof given !== "string") return given;
-  try {
-    return JSON.parse(given);
-  } catch {
-    return {};
-  }
-};
 
 const filed = (made: Made[]) => made.filter((one) => one.ok && one.name === "record");
 
@@ -66,8 +54,11 @@ function spoken(made: Made[]) {
 export function makeBase(wanted: {
   watch: Watch;
   state: State;
-  /** The Claude model that stands by, with the same instructions and functions. It reports its calls to `watch`. */
-  fallback: (watch: Watch) => Brain;
+  /** The model that stands by, with the same instructions and functions. It reports its calls to `watch`. With none,
+   * a failure is reported and the next words try the local model again. */
+  fallback?: (watch: Watch) => Brain;
+  /** What the person hears the stand-in called. */
+  standsIn?: () => string;
   url?: string;
   model?: string;
   waitMs?: number;
@@ -152,15 +143,7 @@ export function makeBase(wanted: {
       state({ phase: "writing", detail: "It is calling functions." });
       turn.push({ role: "assistant", content: "", tool_calls: calls });
       for (const call of calls) {
-        const { name } = call.function;
-        const args = argsOf(call.function.arguments);
-        const result = callFn(name, args, BASE);
-        watch({
-          title: `It called ${name}`,
-          text: `${JSON.stringify(args)}\n\n${result.text}`,
-          called: { name, args, ok: result.ok, by: model },
-          answered: result.text,
-        });
+        const { name, ...result } = runCall(call, BASE, model, watch);
         made.push({ name, ok: result.ok, said: result.text, round });
         turn.push({ role: "tool", tool_name: name, content: result.text });
       }
@@ -174,8 +157,9 @@ export function makeBase(wanted: {
   }
   const nudge = (): Message => ({ role: "user", content: NUDGE });
 
-  /** The Claude model takes these words. Its own words are read out only when it called nothing. */
+  /** The stand-in takes these words. Its own words are read out only when it called nothing. */
   async function standIn(text: string) {
+    if (!wanted.fallback) throw new Error("Nothing stands in.");
     other ??= wanted.fallback((seen) => {
       const called = seen.called && { ...seen.called, by: other?.label };
       if (called)
@@ -195,13 +179,17 @@ export function makeBase(wanted: {
     } catch (error) {
       if (stop.signal.aborted) throw error;
       watch({ title: "The local model did not manage", text: messageOf(error) });
+      if (!wanted.fallback) throw error;
       handedOver = true;
-      state({ phase: "asked", detail: "The local model did not manage. Claude has it now." });
-      return `The local model did not manage, so Claude is filing from now on. ${await standIn(text)}`;
+      const by = wanted.standsIn?.() ?? "Claude";
+      state({ phase: "asked", detail: `The local model did not manage. ${by} has it now.` });
+      return `The local model did not manage, so ${by} is filing from now on. ${await standIn(text)}`;
     }
     if (made.some((one) => one.ok)) return spoken(made);
-    watch({ title: "The local model called nothing that worked", text: "Claude takes this one." });
-    state({ phase: "asked", detail: "The local model called nothing. Claude takes this one." });
+    if (!wanted.fallback) return NOTHING;
+    const by = wanted.standsIn?.() ?? "Claude";
+    watch({ title: "The local model called nothing that worked", text: `${by} takes this one.` });
+    state({ phase: "asked", detail: `The local model called nothing. ${by} takes this one.` });
     return standIn(text).catch(() => NOTHING);
   }
 

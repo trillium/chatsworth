@@ -16,7 +16,14 @@ const told = (seen: ToPage[]) =>
     .join(" | ");
 
 /** `room` is how loud the room is between words. With none, the microphone gives no sound at all. */
-export async function dial(url: string, brain: Answerer, model?: string, chat?: string, room = 0) {
+export async function dial(
+  url: string,
+  brain: Answerer,
+  model?: string,
+  chat?: string,
+  room = 0,
+  listen?: "clicks",
+) {
   const socket = new WebSocket(`${url.replace(/^http/, "ws")}call`);
   const seen: ToPage[] = [];
   const waiting = new Set<() => void>();
@@ -54,7 +61,7 @@ export async function dial(url: string, brain: Answerer, model?: string, chat?: 
     socket.once("error", reject);
   });
   const instructions = "You are on a voice call. Answer in short spoken sentences.";
-  send({ t: "start", brain, model, instructions, chat });
+  send({ t: "start", brain, model, instructions, chat, listen });
   await until("ready", (m) => m.t === "ready", 120);
   const feed = setInterval(() => {
     const piece = Buffer.alloc(PIECE);

@@ -1,5 +1,5 @@
 // Whole calls with no browser: speaks to the server and checks what comes back.
-// bun e2e/calls.ts [echo] [parts] [back] [strict] [notes] [tools] [outside] [tiny] [levels] [samples]
+// bun e2e/calls.ts [echo] [parts] [back] [strict] [notes] [tools] [outside] [tiny] [levels] [hosted] [samples]
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { standInOllama } from "../backend/bun/test/stand-ins/ollama.ts";
@@ -203,6 +203,19 @@ const CALLS: Record<string, (server: Server) => Promise<void>> = {
     page.send({ t: "stop" });
     await haiku.until("end");
     page.close();
+    // A call an app holds keeps its first mate with hosted models off, and with them on.
+    for (const hosted of [false, true]) {
+      assert.equal((await pick(url, { brain: "mate", hosted })).hosted, hosted);
+      const mate = await holdCall(url);
+      mate.say("question");
+      const work = await mate.until("work");
+      assert.match(work.request, /cat/i);
+      mate.send({ type: "result", id: work.id, text: "Ash is one." });
+      await mate.until("said", /Ash/);
+      await mate.pause(3);
+      mate.say("end");
+      await mate.until("end");
+    }
   },
   // The levels, with stand-ins for the models: the speech is real, and so are the commands, the functions and the log.
   async levels() {
@@ -268,6 +281,85 @@ const CALLS: Record<string, (server: Server) => Promise<void>> = {
       assert.equal(filed.text, "Filed under cats.");
       assert.equal(filed.called[0].name, "record");
       assert.equal(filed.u, talk[0].u);
+    } finally {
+      server.stop();
+      ollama.stop();
+    }
+  },
+  // With the switch off, Claude is refused in words; on, it answers; off again, a local model takes the call.
+  async hosted() {
+    const ollama = standInOllama();
+    const server = await startServer({
+      port: "4413",
+      hosted: false,
+      models: { ollama: ollama.url },
+    });
+    try {
+      const call = await dial(server.url, "strict");
+      // Asked for by voice: the words are typed and submitted, which takes the same path as speech to text.
+      const typed = await dial(server.url, "strict", undefined, undefined, 0, "clicks");
+      typed.send({ t: "press", do: "start" });
+      typed.send({ t: "press", do: "stop" });
+      await typed.pause(2);
+      typed.send({ t: "draft", text: "Switch to Claude." });
+      typed.send({ t: "press", do: "submit" });
+      const sound = await typed.packet("sound", 40);
+      assert.ok(
+        sound.facts?.some(
+          ([key, value]) => key === "Said" && value === "Hosted models are off. Say hosted on.",
+        ),
+        "the refusal is read out",
+      );
+      assert.ok(!typed.seen.some((m) => m.t === "brain" && m.brain !== "strict"));
+      typed.hangUp();
+      call.send({ t: "use", brain: "claude" });
+      await call.until("the refusal", (m) => JSON.stringify(m).includes("Hosted models are off"));
+      assert.ok(!call.seen.some((m) => m.t === "brain" && m.brain === "claude"));
+      // The Claude button beside Commands is refused as well, and commands-only mode stays.
+      const refusals = () =>
+        call.seen.filter((m) => JSON.stringify(m).includes("Hosted models are off"));
+      const asked = refusals().length;
+      call.send({ t: "strict", on: false, brain: "claude" });
+      await call.until("a second refusal", () => refusals().length > asked);
+      assert.ok(!call.seen.some((m) => m.t === "brain" && m.brain !== "strict"));
+      call.say("hostedOn");
+      await call.until("the tone", (m) => m.t === "tone" && m.kind === "hosted");
+      await call.packet("played");
+      await call.pause(4);
+      call.send({ t: "use", brain: "claude", model: "haiku" });
+      await call.until("Claude", (m) => m.t === "brain" && m.brain === "claude");
+      call.say("question");
+      assert.ok((await call.packet("reply", 60)).text, "Claude answers once it is asked");
+      await call.packet("played");
+      await call.pause(4);
+      call.say("hostedOff");
+      await call.until("a local model", (m) => m.t === "brain" && m.brain === "local");
+      await call.packet("played");
+      await call.pause(4);
+      // The planner is the strongest local model while hosted models are off.
+      call.say("smart");
+      await call.until(
+        "the strongest local model",
+        (m) => m.t === "brain" && m.brain === "local" && m.model === "stand-in-strong",
+      );
+      await call.packet("played");
+      await call.pause(4);
+      // Switching off with Claude behind commands-only mode leaves it commands-only.
+      call.say("hostedOn");
+      await call.packet("played");
+      await call.pause(4);
+      call.send({ t: "use", brain: "claude", model: "haiku" });
+      await call.until("Claude", (m) => m.t === "brain" && m.brain === "claude");
+      call.send({ t: "strict", on: true, brain: "claude" });
+      await call.until("Deterministic", (m) => m.t === "brain" && m.brain === "strict");
+      const before = call.seen.length;
+      call.say("hostedOff");
+      await call.until(
+        "local behind commands only",
+        (m) => m.t === "brain" && m.brain === "strict" && m.other === "local",
+      );
+      assert.ok(!call.seen.slice(before).some((m) => m.t === "brain" && m.brain === "local"));
+      call.hangUp();
     } finally {
       server.stop();
       ollama.stop();

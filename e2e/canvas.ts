@@ -144,12 +144,26 @@ const TESTS: Tests = {
     const names = await page.locator("#tray [data-for=brain] button").allInnerTexts();
     assert.ok(names.includes("Commands"), `the tray offers ${names}`);
     const wrong: string[] = [];
-    for (const name of names) {
-      await page.click(`#tray [data-for=brain] button:text-is("${name}")`);
-      assert.equal(await page.innerText("#who"), name);
-      for (const width of [375, 390, 393, 402, 412, 430, 440]) {
-        await page.setViewportSize({ width, height: SMALL.height });
-        for (const cut of await cutBar(page)) wrong.push(`${name} at ${width}: ${cut}`);
+    for (const hosted of ["On", "Off"]) {
+      await page.click(`#tray [data-for=hosted] button:text-is("${hosted}")`);
+      // The mark for hosted on is its own element beside the name, and is gone when hosted models are off.
+      await page.waitForFunction(
+        (on) => !document.querySelector<HTMLElement>("#who .mark")?.hidden === on,
+        hosted === "On",
+      );
+      let before = await page.innerText("#who > span:first-of-type");
+      for (const name of names) {
+        await page.click(`#tray [data-for=brain] button:text-is("${name}")`);
+        // Claude is refused while hosted models are off, and the page keeps the pick before it.
+        const refused = hosted === "Off" && name === "Claude";
+        const shown = refused ? before : name;
+        assert.equal(await page.innerText("#who > span:first-of-type"), shown);
+        before = shown;
+        for (const width of [375, 390, 393, 402, 412, 430, 440, 449, 450]) {
+          await page.setViewportSize({ width, height: SMALL.height });
+          for (const cut of await cutBar(page))
+            wrong.push(`${name}, hosted ${hosted} at ${width}: ${cut}`);
+        }
       }
     }
     assert.deepEqual(wrong, []);
@@ -198,7 +212,8 @@ const TESTS: Tests = {
     await page.click("#tray button:text-is('Echo')");
     await page.screenshot({ path: shot("canvas-tray") });
     await page.click("#tray-done");
-    assert.equal(await page.innerText("#who"), "Echo");
+    assert.equal(await page.innerText("#who > span:first-of-type"), "Echo");
+    assert.equal(await page.isVisible("#who .mark"), true);
     await page.click("#go");
     await page.waitForFunction(() =>
       /cat/i.test(document.querySelector("#v-now .topic")?.textContent ?? ""),

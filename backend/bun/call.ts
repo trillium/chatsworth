@@ -28,13 +28,14 @@ import { almostCommand, closest } from "./closest.ts";
 import { COMMANDS, commandFor, showFor } from "./commands.ts";
 import { config } from "./config.ts";
 import { callFn, PLANNER } from "./functions.ts";
+import { HOSTED_OFF, hostedEpoch, hostedOn, strongestLocal } from "./hosted.ts";
 import { loadBetween, watchLoad } from "./load.ts";
 import { type Called, type LogLine, logLine } from "./log.ts";
 import { watchMisses } from "./misses.ts";
 import { type NoteStart, noteFor, saveNote, takeBack } from "./notes.ts";
 import { makeParking } from "./parking.ts";
 import { BREAK, inParts } from "./parts.ts";
-import { picks } from "./picks.ts";
+import { onPicks, picks, update } from "./picks.ts";
 import { plannerStart } from "./planner.ts";
 import { INBOX } from "./records.ts";
 import { isSample, makeSampling, samplesFor } from "./samples/in-call.ts";
@@ -125,6 +126,8 @@ type Mouth = {
   sentences: number;
   begun: number;
   first?: number;
+  /** What the page itself said, when it said it: a command's answer. */
+  said?: string;
   part?: Part;
   /** What to do once this part's sound is whole; until then it stays quiet. */
   after?: () => void;
@@ -135,6 +138,8 @@ type Left = {
   brain: Thinker;
   choice: Choice;
   asked: string;
+  /** `hostedEpoch()` when it was parked: a Claude chat from before the switch went off is dead. */
+  epoch: number;
   instructions: string;
   turns: number;
   utterances: number;
@@ -293,7 +298,7 @@ export function call(browser: WebSocket, speech: LocalSpeechServer, app?: App) {
     mouth.made += m.ms ?? 0;
     mouth.audio += m.audioMs ?? 0;
     mouth.sentences++;
-    const { turn, at, part, after } = mouth;
+    const { turn, at, part, after, said } = mouth;
     packet(turn, "sound", {
       title: "Text to speech",
       ms: mouth.made,
@@ -302,6 +307,7 @@ export function call(browser: WebSocket, speech: LocalSpeechServer, app?: App) {
       facts: [
         ["Done by", "Supertonic, on the server"],
         ["Voice", inTalk() ? `${voices.talk}, conversational` : `${voices.rule}, deterministic`],
+        ...(said ? [["Said", said] as [string, string]] : []),
         ["Sentences", String(mouth.sentences)],
         ["Made", `${s1(mouth.audio)} of sound in ${s1(mouth.made)}`],
         ["First sound after", s1((mouth.first ?? Date.now()) - at)],
@@ -388,7 +394,7 @@ export function call(browser: WebSocket, speech: LocalSpeechServer, app?: App) {
 
   // Reads out words that no model wrote.
   function tell(turn: Turn, text: string) {
-    mouth = { turn, at: Date.now(), made: 0, audio: 0, sentences: 0, begun: 0 };
+    mouth = { turn, at: Date.now(), made: 0, audio: 0, sentences: 0, begun: 0, said: text };
     session?.sendResult("command", text, true);
   }
 
@@ -475,7 +481,14 @@ export function call(browser: WebSocket, speech: LocalSpeechServer, app?: App) {
   }
 
   // `planner` is what the planner starts with. It alone may look into the log, through its functions.
-  function setBrain(next: Choice, planner?: { context: string }) {
+  // The one place that decides whether Claude may be started. While hosted models are off, the planner gets the
+  // strongest local model, and any other ask for Claude is refused: it returns false and changes nothing.
+  function setBrain(wanted: Choice, planner?: { context: string }) {
+    let next = wanted;
+    if (next.brain === "claude" && !hostedOn()) {
+      if (!planner) return false;
+      next = { brain: "local", model: strongestLocal() };
+    }
     brain?.close();
     queue.length = 0;
     answers = [];
@@ -494,6 +507,7 @@ export function call(browser: WebSocket, speech: LocalSpeechServer, app?: App) {
     });
     brain = Object.assign(made, { ears });
     mode();
+    return true;
   }
 
   // Passes on what the brain in this call does.
@@ -520,7 +534,12 @@ export function call(browser: WebSocket, speech: LocalSpeechServer, app?: App) {
   function carryOn(left: Left, m: Extract<ToServer, { t: "start" }>) {
     const same = m.brain === "strict" || m.brain === left.choice.brain;
     const model = m.brain === "strict" || !m.model || m.model === left.choice.model;
-    if (!same || !model || left.asked !== asked) {
+    if (
+      !same ||
+      !model ||
+      left.asked !== asked ||
+      (left.choice.brain === "claude" && left.epoch !== hostedEpoch())
+    ) {
       left.close();
       return false;
     }
@@ -541,18 +560,25 @@ export function call(browser: WebSocket, speech: LocalSpeechServer, app?: App) {
     if (on === strict) return;
     strict = on;
     if (!on) closeNote(true);
-    if (!on && choice.brain === "echo" && canUse(name) && name !== "echo")
-      setBrain({ brain: name, model: modelOf(name) });
-    else mode();
+    if (!on && choice.brain === "echo" && canUse(name) && name !== "echo") {
+      if (setBrain({ brain: name, model: modelOf(name) })) return;
+      strict = true;
+      note(HOSTED_OFF);
+    }
+    mode();
   }
 
   // Another brain, picked on the page during a call.
   function pick(name: string, model?: string) {
     if (name === "strict") return setStrict(true, name);
     if (!canUse(name)) return;
+    const was = strict;
     strict = false;
     closeNote(true);
-    setBrain({ brain: name, model });
+    if (setBrain({ brain: name, model })) return;
+    strict = was;
+    note(HOSTED_OFF);
+    mode();
   }
 
   // A note stays open for a moment, so a pause for breath doesn't end it.
@@ -718,7 +744,12 @@ export function call(browser: WebSocket, speech: LocalSpeechServer, app?: App) {
       const { context, say } = plannerStart(how, { number, words });
       strict = false;
       setBrain({ brain: "claude", model: config.smart.model }, { context });
-      return tell(turn, say);
+      return tell(
+        turn,
+        hostedOn()
+          ? say
+          : `Hosted models are off, so the strongest local model is the planner. ${say}`,
+      );
     }
     const [fn, args] =
       name === "search"
@@ -788,7 +819,7 @@ export function call(browser: WebSocket, speech: LocalSpeechServer, app?: App) {
     if (command.id === "help")
       return tell(
         turn,
-        `Start with suggestion, expectation, or unhappy to leave a note. You can also say go next, go previous, play all, repeat last, stop, how fast was that, next slide, zoom out, switch to ${app ? "first mate" : "Claude"}, or end call. Agent base, agent smart and agent commands change the level.${yours}${talon.commands().length ? " Your Talon commands work too." : ""}`,
+        `Start with suggestion, expectation, or unhappy to leave a note. You can also say go next, go previous, play all, repeat last, stop, how fast was that, next slide, zoom out, switch to ${app ? "first mate" : "Claude"}, or end call. Agent base, agent smart and agent commands change the level. Hosted on and hosted off allow or stop hosted models.${yours}${talon.commands().length ? " Your Talon commands work too." : ""}`,
       );
     if (command.id === "strict") {
       strict = true;
@@ -818,11 +849,25 @@ export function call(browser: WebSocket, speech: LocalSpeechServer, app?: App) {
       setBrain({ brain: "tiny", model: modelOf("tiny") });
       return tell(turn, "The tiny model is thinking now.");
     }
+    if (command.id === "hosted on" || command.id === "hosted off") {
+      const on = command.id === "hosted on";
+      update({ hosted: on });
+      return tell(
+        turn,
+        on
+          ? "Hosted models are on. Everything may be sent to them, the log included. Say hosted off to stop."
+          : "Hosted models are off.",
+      );
+    }
     if (command.id === "claude") {
       const back = strict && choice.brain === "claude";
+      const was = strict;
       strict = false;
       if (back) mode();
-      else setBrain({ brain: "claude", model: modelOf("claude") });
+      else if (!setBrain({ brain: "claude", model: modelOf("claude") })) {
+        strict = was;
+        return tell(turn, HOSTED_OFF);
+      }
       return tell(turn, "Claude is thinking now.");
     }
     if (command.id === "timing")
@@ -1015,7 +1060,7 @@ export function call(browser: WebSocket, speech: LocalSpeechServer, app?: App) {
         tell(
           turn,
           busy
-            ? "That model is busy with other work. Say switch to Claude to keep talking."
+            ? `That model is busy with other work.${hostedOn() ? " Say switch to Claude to keep talking." : ""}`
             : "That did not finish. Something went wrong on my side.",
         );
       }
@@ -1299,6 +1344,7 @@ export function call(browser: WebSocket, speech: LocalSpeechServer, app?: App) {
         brain,
         choice,
         asked,
+        epoch: hostedEpoch(),
         instructions,
         turns,
         utterances,
@@ -1309,7 +1355,18 @@ export function call(browser: WebSocket, speech: LocalSpeechServer, app?: App) {
     }
     end();
   }
+  // Switching off ends the hosted chat now, whoever switched it: a local model takes the call from there.
+  let wasHosted = hostedOn();
+  const stopWatchingHosted = onPicks((now) => {
+    const switchedOn = now.hosted && !wasHosted;
+    wasHosted = now.hosted;
+    if (switchedOn) tone("hosted");
+    if (now.hosted || !brain || choice.brain !== "claude") return;
+    note(HOSTED_OFF);
+    setBrain({ brain: "local", model: modelOf("local") });
+  });
   function end() {
+    stopWatchingHosted();
     closeNote(true);
     sampling.stop();
     clearTimeout(answerTimer);
@@ -1349,7 +1406,12 @@ export function call(browser: WebSocket, speech: LocalSpeechServer, app?: App) {
       send({ t: "chat", kept });
       const fallback = app ? "mate" : "echo";
       if (kept) mode();
-      else setBrain({ brain: canUse(m.brain) ? m.brain : fallback, model: m.model });
+      else if (!setBrain({ brain: canUse(m.brain) ? m.brain : fallback, model: m.model })) {
+        note(HOSTED_OFF);
+        setBrain({ brain: "local", model: modelOf("local") });
+      }
+      // A first mate or a local model does not send words to a hosted one, so only these calls begin with the tone.
+      if (hostedOn() && (choice.brain === "claude" || choice.brain === "base")) tone("hosted");
       const server = await speech.ready();
       const opened = await openLocalVoice({ server, events, open, keep: isCommand });
       const thinker = thinking();

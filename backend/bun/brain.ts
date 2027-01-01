@@ -9,8 +9,11 @@ import type { BrainId, Brains, ChatMessage, Phase, Tokens } from "../../contract
 import { BASE_INSTRUCTIONS, makeBase } from "./base.ts";
 import { config } from "./config.ts";
 import { DOOR, DOOR_FILE } from "./door.ts";
-import { BASE } from "./functions.ts";
+import { BASE, runCall, type ToolCall, toolsOf } from "./functions.ts";
+import { hostedEpoch, hostedOn, startHosted, strongestLocal } from "./hosted.ts";
 import type { Called } from "./log.ts";
+import { BREAK } from "./parts.ts";
+import { CAN_LOOK } from "./planner.ts";
 
 // Claude Code runs in this folder, which stays empty.
 mkdirSync(config.workspace, { recursive: true });
@@ -72,7 +75,8 @@ export function makeBrain(wanted: {
     return makeBase({
       watch,
       state,
-      fallback: (hear) => claude(config.base.fallback, BASE_INSTRUCTIONS, hear, state, BASE),
+      fallback: (hear) => standsIn(hear, state),
+      standsIn: () => (hostedOn() ? "Claude" : "another local model"),
     });
   if (brain === "mate")
     return {
@@ -101,9 +105,48 @@ export function makeBrain(wanted: {
       many: true,
       options: { num_predict: 80, repeat_penalty: 1.2, num_ctx: 4096 },
     });
-  return brain === "local"
-    ? local(model, instructions, watch, state)
-    : claude(model, instructions, watch, state, functions);
+  // The planner's model is the largest in Ollama, which the settings' list need not hold.
+  if (brain === "local")
+    return local(model, instructions, watch, state, {
+      models: [...BRAINS.local.models, strongestLocal()],
+      functions,
+    });
+  return claude(model, instructions, watch, state, functions);
+}
+
+/** What stands by for the base level: Claude while hosted models are on, and a local model filing by itself while
+ * they are off. It follows the switch at each reply, and a hosted chat that the switch ended starts again. */
+function standsIn(watch: Watch, state: State): Brain {
+  let hosted: { brain: Brain; epoch: number } | undefined;
+  let home: Brain | undefined;
+  const now = () => {
+    if (hostedOn()) {
+      if (hosted && hosted.epoch !== hostedEpoch()) {
+        hosted.brain.close();
+        hosted = undefined;
+      }
+      hosted ??= {
+        brain: claude(config.base.fallback, BASE_INSTRUCTIONS, watch, state, BASE),
+        epoch: hostedEpoch(),
+      };
+      return hosted.brain;
+    }
+    hosted?.brain.close();
+    hosted = undefined;
+    home ??= makeBase({ watch, state, url: config.ollama.url, model: strongestLocal() });
+    return home;
+  };
+  return {
+    get label() {
+      return (hostedOn() ? hosted?.brain.label : home?.label.replace(/^Base: /, "")) ?? "Stand-in";
+    },
+    context: [],
+    reply: (text, delta) => now().reply(text, delta),
+    close() {
+      hosted?.brain.close();
+      home?.close();
+    },
+  };
 }
 
 // What a function answered, which comes as words or as a list of pieces of them.
@@ -196,10 +239,9 @@ function claude(
     "--include-partial-messages",
     "--verbose",
   ];
-  const child = spawn(config.claude.command, args, {
+  const child = startHosted(args, {
     cwd: config.workspace,
     env: functions.length ? { ...process.env, CLAUDE_CODE_DISABLE_AUTO_MEMORY: "1" } : process.env,
-    stdio: ["pipe", "pipe", "pipe"],
   });
   let closing = false;
   let thought = "";
@@ -352,7 +394,7 @@ type LoadedModel = { name: string; context_length?: number };
 /** The parts read here of what Ollama streams, one JSON object per line. */
 type OllamaLine = {
   error?: string;
-  message?: { content?: string };
+  message?: { content?: string; tool_calls?: ToolCall[] };
   done?: boolean;
   prompt_eval_count?: number;
   eval_count?: number;
@@ -368,7 +410,11 @@ type LocalOptions = {
   /** Whether the server keeps several models loaded at once. */
   many?: boolean;
   options?: Record<string, number>;
+  /** Functions it may call, by name, before it answers. */
+  functions?: string[];
 };
+
+const CALL_ROUNDS = 3; // times a model may ask for functions before it must answer
 
 // A model in Ollama on the server. We send the whole conversation every turn.
 function local(
@@ -383,9 +429,12 @@ function local(
     before,
     many,
     options = {},
+    functions = [],
   }: LocalOptions = {},
 ): Brain {
   const m = pick(models, model);
+  const tools = toolsOf(functions);
+  let noTools = false; // the model said that it cannot call functions
   const history: ChatMessage[] = [];
   const stop = new AbortController();
   const loaded = async (): Promise<LoadedModel[]> => {
@@ -393,7 +442,10 @@ function local(
     return ((await response.json()) as { models?: LoadedModel[] }).models ?? [];
   };
   // Asking a loaded model for another context size makes Ollama reload it, after every other job on it ends.
-  const chat = async (body: { stream: boolean; messages: ChatMessage[] }, signal = stop.signal) => {
+  const chat = async (
+    body: { stream: boolean; messages: unknown[]; tools?: unknown[] },
+    signal = stop.signal,
+  ) => {
     const size = (await loaded()).find((x) => x.name === m)?.context_length ?? 8192;
     return fetch(`${url}/api/chat`, {
       method: "POST",
@@ -467,7 +519,7 @@ function local(
     label: `${m} in Ollama on ${where}`,
     context: history,
     async reply(text, delta = () => {}) {
-      const messages: ChatMessage[] = [
+      const messages: unknown[] = [
         { role: "system", content: instructions },
         ...history,
         { role: "user", content: text },
@@ -486,37 +538,65 @@ function local(
       });
       try {
         await before?.();
-        const response = await chat(
-          { stream: true, messages },
-          AbortSignal.any([stop.signal, mine.signal]),
-        );
-        if (!response.ok || !response.body)
-          throw new Error(`Ollama answered HTTP ${response.status}`);
-        const input = Readable.fromWeb(response.body as unknown as ReadableStream);
-        for await (const line of createInterface({ input })) {
-          const d: OllamaLine = JSON.parse(line);
-          if (d.error) throw new Error(d.error);
-          const piece = d.message?.content ?? "";
-          if (piece) {
-            if (!reply) {
-              settled();
-              state({ phase: "writing", detail: "Words are coming out." });
+        const signal = AbortSignal.any([stop.signal, mine.signal]);
+        // Every round is streamed with the functions offered. Calls end a round; words end the reply.
+        for (let round = 0; ; round++) {
+          const offer = tools.length && round < CALL_ROUNDS && !noTools;
+          const response = await chat(
+            { stream: true, messages, ...(offer ? { tools } : {}) },
+            signal,
+          );
+          if (!response.ok || !response.body) {
+            const why = await response.text().catch(() => "");
+            // A model that cannot call functions answers again without them, and is not told that it has them.
+            if (offer && /does not support tools/i.test(why)) {
+              noTools = true;
+              messages[0] = { role: "system", content: instructions.replace(CAN_LOOK, "") };
+              continue;
             }
-            reply += piece;
-            delta(piece);
+            throw new Error(`Ollama answered HTTP ${response.status}`);
           }
-          if (d.done)
-            watch({
-              title: "Whole reply is back",
-              text: `${reply}\n\nRead ${d.prompt_eval_count ?? 0} tokens, wrote ${d.eval_count ?? 0}.`,
-              raw: show(d),
-              tokens: {
-                read: d.prompt_eval_count ?? 0,
-                wrote: d.eval_count ?? 0,
-                perSecond: d.eval_duration ? (d.eval_count ?? 0) / (d.eval_duration / 1e9) : 0,
-                loadMs: (d.load_duration ?? 0) / 1e6,
-              },
-            });
+          const calls: ToolCall[] = [];
+          const input = Readable.fromWeb(response.body as unknown as ReadableStream);
+          for await (const line of createInterface({ input })) {
+            const d: OllamaLine = JSON.parse(line);
+            if (d.error) throw new Error(d.error);
+            calls.push(...(d.message?.tool_calls ?? []));
+            const piece = d.message?.content ?? "";
+            if (piece) {
+              if (!reply) {
+                settled();
+                state({ phase: "writing", detail: "Words are coming out." });
+              }
+              reply += piece;
+              delta(piece);
+            }
+            if (d.done)
+              watch({
+                title: "Whole reply is back",
+                text: `${reply}\n\nRead ${d.prompt_eval_count ?? 0} tokens, wrote ${d.eval_count ?? 0}.`,
+                raw: show(d),
+                tokens: {
+                  read: d.prompt_eval_count ?? 0,
+                  wrote: d.eval_count ?? 0,
+                  perSecond: d.eval_duration ? (d.eval_count ?? 0) / (d.eval_duration / 1e9) : 0,
+                  loadMs: (d.load_duration ?? 0) / 1e6,
+                },
+              });
+          }
+          if (!calls.length) break;
+          settled();
+          state({ phase: "writing", detail: "It is calling functions." });
+          // Words that came before a call were already sent on: they are kept, and a part ends them.
+          if (reply) {
+            reply += BREAK;
+            delta(BREAK);
+          }
+          messages.push({ role: "assistant", content: "", tool_calls: calls });
+          for (const call of calls) {
+            const { name, text: said } = runCall(call, functions, m, watch);
+            messages.push({ role: "tool", tool_name: name, content: said });
+          }
         }
       } catch (error) {
         throw busy ?? error;

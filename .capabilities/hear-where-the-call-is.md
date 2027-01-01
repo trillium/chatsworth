@@ -10,7 +10,9 @@ Know without looking that the call is on, that your words were taken, that there
 2. One high note: your words were taken, and passed on.
 3. Two of the same note: there is more of the reply. Say "go next", or make your stop sound.
 4. No tone is taken by the click detector for a sound of yours.
-5. A reply ends in a moment of quiet, so that a player that drops its last moment drops no word.
+5. Four notes say that hosted models are on: when they are switched on, and when a call on Claude or
+   the base level begins.
+6. A reply ends in a moment of quiet, so that a player that drops its last moment drops no word.
 
 ## Example
 

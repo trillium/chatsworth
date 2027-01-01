@@ -48,6 +48,7 @@ export function build(rows: Row[]): TalonCommand[] {
     const args = taken ? "number" : arg ? Number(arg) : undefined;
     return {
       id: `talon ${rule}`,
+      category: "Talon",
       say: say.map((way) => way.replace("#", "<number>")),
       does: `Your Talon command ${script}, run by Talon.`,
       call: { row, name, args, keys: say.map(keyOf) },

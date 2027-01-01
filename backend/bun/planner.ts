@@ -4,7 +4,7 @@ import { config } from "./config.ts";
 import { lastTurns, searchLog, type Turn, written } from "./log.ts";
 
 // The instructions a page sends may say that there are no tools at all, so this says what there is.
-const CAN_LOOK =
+export const CAN_LOOK =
   "In this chat you do have functions, and they are your only tools: they look into the running log of this person's calls, and into what they have filed. Use them when they ask what was said or kept before.";
 const count = (n: number, one: string) => `${n} ${n === 1 ? one : `${one}s`}`;
 
