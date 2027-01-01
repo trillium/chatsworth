@@ -19,7 +19,7 @@ type Given = {
   ollama?: { url?: string; models?: string[] };
   tiny?: { url?: string; ssh?: string; models?: string[] };
   base?: { url?: string; model?: string; fallback?: string };
-  smart?: { model?: string; turns?: number };
+  smart?: { model?: string; local?: string; turns?: number };
   keepMisses?: boolean;
   warm?: boolean;
   tools?: Program[];
@@ -64,7 +64,12 @@ export const config = {
     fallback: given.base?.fallback ?? "haiku",
   },
   // The planner, and how many turns "agent smart context" reaches back when you name no number.
-  smart: { model: given.smart?.model ?? "opus", turns: given.smart?.turns ?? 6 },
+  // Its local model stands in while hosted models are off; with none named, the largest one in Ollama.
+  smart: {
+    model: given.smart?.model ?? "opus",
+    local: given.smart?.local,
+    turns: given.smart?.turns ?? 6,
+  },
   tools: given.tools ?? [], // none are built in
   alsoSay: given.alsoSay ?? {}, // more words for the page's own commands, by id
   talon: {

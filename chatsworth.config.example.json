@@ -28,6 +28,7 @@
   },
   "smart": {
     "model": "opus",
+    "local": "qwen3-coder:30b",
     "turns": 6
   },
   "clicks": {

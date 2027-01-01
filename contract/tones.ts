@@ -10,6 +10,7 @@ export const TONES = {
   end: [1320, 881, 660],
   passed: [1482],
   more: [1047, 1047],
+  hosted: [523, 659, 784, 659],
 };
 /** How loud the pitch and its overtones are. This mix and these pitches are not taken for a sound from your mouth,
  * so a tone that the microphone hears moves nothing. Try the click detector on any change to them. */

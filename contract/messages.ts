@@ -97,6 +97,8 @@ export type Picks = {
   brain?: Answerer;
   /** The model picked for each brain that has some. */
   models: Partial<Record<BrainId, string>>;
+  /** Whether a hosted model may be used. Off unless you turn it on, and on until you turn it off. */
+  hosted: boolean;
   listen: "open" | "clicks";
   boost: number;
   voices: Voices;
@@ -213,7 +215,14 @@ export type ToApp =
   | { type: "end" };
 
 /** One that `needs` a list counts only while one is being read. */
-export type Command = { id: string; say: string[]; does: string; needs?: "list" };
+export type Command = {
+  id: string;
+  say: string[];
+  does: string;
+  /** The part of the spoken help that lists it. */
+  category: string;
+  needs?: "list";
+};
 /** A program of yours that a command runs. */
 export type Program = {
   say: string[];

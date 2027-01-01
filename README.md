@@ -85,9 +85,20 @@ model decides which one listens.
   the functions answered, such as "Filed under garden", never a model's own word for it. "What do I have?" reads the
   topics back.
 - **"Agent commands"** is Deterministic: no model hears you.
-- **"Agent smart"** is the planner, a stronger Claude model that starts with an empty chat. "Agent smart context five"
+- **"Agent smart"** is the planner, a stronger model that starts with an empty chat: Claude when hosted models are on, and the strongest local model when they are off. "Agent smart context five"
   hands it the last five turns, and "agent smart search cow" the places where a cow came up. Once it listens, it can
   also look into the log itself when you ask it to go back. `smart` in the settings names its model.
+
+## Hosted models
+
+A local model answers by default. One switch, off until you turn it on and kept with your picks, says whether a hosted
+model such as Claude may be used. Off, nothing starts Claude Code: not a level, not the base level's stand-in, not the
+planner. The stand-in is a local model, and the planner is the strongest local one: `smart.local` in the settings names
+it, and with none, the largest model in Ollama. "Switch to Claude" then answers "Hosted models are off. Say hosted on."
+
+On, everything may be sent to a hosted model, the log and other people's words included. Both pages say so, and a tone
+plays. "Hosted on", "hosted off" and the control on the page change it, in a call too, and it stays on until you say
+"hosted off". Switching off ends the hosted chat at once. A call that an app holds keeps its first mate either way.
 
 Everything said in a call is kept in `data/log.jsonl`, and what the base level files in `data/records.jsonl`. Both stay
 on your computer. With no model at all, "agent search cow" reads out what the log has, "agent topics" and "agent read

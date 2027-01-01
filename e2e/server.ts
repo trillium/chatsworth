@@ -52,12 +52,15 @@ export async function startServer({
   frontend = "web",
   models = undefined as Models | undefined,
   trainer = "",
+  hosted = true,
 } = {}) {
   const folder = mkdtempSync(join(tmpdir(), "chatsworth-"));
   const notes = join(folder, "notes.jsonl");
   const log = join(folder, "log.jsonl");
   const records = join(folder, "records.jsonl");
   const samples = join(folder, "samples");
+  // The calls here ask the Claude stand-in, which a call may start only while hosted models are on.
+  writeFileSync(join(folder, "picks.json"), JSON.stringify({ hosted }));
   const name = process.env.CHATSWORTH_BACKEND ?? "bun";
   const [command, ...args] = BACKENDS[name] ?? [];
   if (!command) throw new Error(`no backend named "${name}"`);

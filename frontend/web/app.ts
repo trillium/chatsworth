@@ -161,6 +161,7 @@ const pickVoices = () =>
   picks.pick({ voices: { talk: input("voice-talk").value, rule: input("voice-rule").value } });
 $("voice-talk").onchange = pickVoices;
 $("voice-rule").onchange = pickVoices;
+$("hosted").onchange = () => picks.pick({ hosted: input("hosted").value === "on" });
 $("listen").onchange = () => picks.pick({ listen: input("listen").value as Picks["listen"] });
 $("boost").onchange = () => picks.pick({ boost: Number(input("boost").value) });
 $("instructions").onchange = () => picks.pick({ instructions: input("instructions").value });
@@ -176,6 +177,8 @@ function showPicks() {
     input("listen").value = now.listen;
     wordsBox(live, byClick());
   }
+  input("hosted").value = now.hosted ? "on" : "off";
+  $("hosted-note").hidden = !now.hosted;
   input("boost").value = String(now.boost);
   input("voice-talk").value = now.voices.talk;
   input("voice-rule").value = now.voices.rule;

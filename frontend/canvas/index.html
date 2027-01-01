@@ -201,6 +201,7 @@
 </footer>
 <section id="tray" aria-label="Who answers, and how you are heard" hidden>
 <label>Who answers <select id="brain"><option value="claude">Claude</option><option value="base">Base</option><option value="mate">First mate</option><option value="local">Local model</option><option value="tiny">Tiny model</option><option value="strict">Deterministic</option><option value="echo">Echo (no model)</option></select></label><div class="picks" data-for="brain" role="group" aria-label="Who answers"></div>
+<label>Hosted models <select id="hosted"><option value="off">Off</option><option value="on">On</option></select></label><div class="picks" data-for="hosted" role="group" aria-label="Hosted models"></div><span id="hosted-note" role="status" hidden>Hosted on: what is said, the log included, may be sent to a hosted model. Say “hosted off” to stop.</span>
 <label>Model <select id="model"></select></label><div class="picks" data-for="model" role="group" aria-label="Model"></div>
 <label>Listen <select id="listen"><option value="open">Hands-free</option><option value="clicks">With clicks</option></select></label><div class="picks" data-for="listen" role="group" aria-label="Listen"></div>
 <div hidden><button type="button" id="to-strict">Commands</button><button type="button" id="to-brain">Claude</button></div>

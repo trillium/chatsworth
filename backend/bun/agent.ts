@@ -71,7 +71,9 @@ const made = RULES.flatMap(({ id, rule, does }) => {
     ({ way, open }) => `${way.replace("#", "<number>")}${open ? ` ${WORDS}` : ""}`,
   );
   const keys = all.map(({ way, open }) => ({ key: keyOf(way), open }));
-  return all.length ? [{ command: { id: `agent ${id}`, say, does }, keys }] : [];
+  return all.length
+    ? [{ command: { id: `agent ${id}`, say, does, category: "Who answers" }, keys }]
+    : [];
 });
 
 export const AGENT: Command[] = made.map(({ command }) => command);

@@ -26,6 +26,7 @@ export function picksFrom(given: Given): Picks {
   return {
     ...(brain && { brain }), // none picked yet: a page's own call asks Claude, and an app's call its first mate
     models,
+    hosted: given.hosted === true,
     listen: given.listen === "clicks" ? "clicks" : "open",
     boost: [1, 2, 4, 8].find((n) => n === given.boost) ?? 1,
     voices: { talk: voice(talk, "F1"), rule: voice(rule, "M1") },
@@ -50,7 +51,21 @@ function keep(change: Given) {
   writeFileSync(config.picks, `${JSON.stringify(changed(picks(), change), null, 2)}\n`);
 }
 
+const listeners = new Set<(now: Picks) => void>();
+/** Hears each change, from any page or call, once it is kept. Returns what stops it. */
+export function onPicks(listener: (now: Picks) => void) {
+  listeners.add(listener);
+  return () => void listeners.delete(listener);
+}
+
 const pages = new Set<WebSocket>(); // every open page, in a call or not
+/** Keeps a change made anywhere, and tells every page and every listener. */
+export function update(change: Given) {
+  keep(change);
+  const now = picks();
+  for (const each of pages) tell(each);
+  for (const listener of listeners) listener(now);
+}
 const tell = (page: WebSocket) => {
   const message: PicksMessage = { t: "picks", picks: picks() };
   if (page.readyState === 1) page.send(JSON.stringify(message));
@@ -70,7 +85,6 @@ export function share(page: WebSocket) {
       return;
     }
     if (m?.t !== "picks" || !m.picks) return;
-    keep(m.picks);
-    for (const each of pages) tell(each);
+    update(m.picks);
   });
 }

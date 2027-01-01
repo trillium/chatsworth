@@ -1,5 +1,5 @@
 // Whole calls with no browser: speaks to the server and checks what comes back.
-// bun e2e/calls.ts [echo] [parts] [back] [strict] [notes] [tools] [outside] [tiny] [levels] [samples]
+// bun e2e/calls.ts [echo] [parts] [back] [strict] [notes] [tools] [outside] [tiny] [levels] [hosted] [samples]
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { standInOllama } from "../backend/bun/test/stand-ins/ollama.ts";
@@ -268,6 +268,37 @@ const CALLS: Record<string, (server: Server) => Promise<void>> = {
       assert.equal(filed.text, "Filed under cats.");
       assert.equal(filed.called[0].name, "record");
       assert.equal(filed.u, talk[0].u);
+    } finally {
+      server.stop();
+      ollama.stop();
+    }
+  },
+  // With the switch off, Claude is refused in words; on, it answers; off again, a local model takes the call.
+  async hosted() {
+    const ollama = standInOllama();
+    const server = await startServer({
+      port: "4413",
+      hosted: false,
+      models: { ollama: ollama.url },
+    });
+    try {
+      const call = await dial(server.url, "strict");
+      call.say("claude");
+      await call.until("the refusal", (m) => JSON.stringify(m).includes("Hosted models are off"));
+      assert.ok(!call.seen.some((m) => m.t === "brain" && m.brain === "claude"));
+      await call.packet("played");
+      await call.pause(4);
+      call.say("hostedOn");
+      await call.until("the tone", (m) => m.t === "tone" && m.kind === "hosted");
+      await call.packet("played");
+      await call.pause(4);
+      call.say("claude");
+      await call.until("Claude", (m) => m.t === "brain" && m.brain === "claude");
+      await call.packet("played");
+      await call.pause(4);
+      call.say("hostedOff");
+      await call.until("a local model", (m) => m.t === "brain" && m.brain === "local");
+      call.hangUp();
     } finally {
       server.stop();
       ollama.stop();

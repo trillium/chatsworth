@@ -10,6 +10,7 @@ import { BASE_INSTRUCTIONS, makeBase } from "./base.ts";
 import { config } from "./config.ts";
 import { DOOR, DOOR_FILE } from "./door.ts";
 import { BASE } from "./functions.ts";
+import { HostedOff, hostedOn, startHosted, strongestLocal } from "./hosted.ts";
 import type { Called } from "./log.ts";
 
 // Claude Code runs in this folder, which stays empty.
@@ -72,7 +73,7 @@ export function makeBrain(wanted: {
     return makeBase({
       watch,
       state,
-      fallback: (hear) => claude(config.base.fallback, BASE_INSTRUCTIONS, hear, state, BASE),
+      fallback: (hear) => standsIn(hear, state),
     });
   if (brain === "mate")
     return {
@@ -101,9 +102,53 @@ export function makeBrain(wanted: {
       many: true,
       options: { num_predict: 80, repeat_penalty: 1.2, num_ctx: 4096 },
     });
-  return brain === "local"
-    ? local(model, instructions, watch, state)
-    : claude(model, instructions, watch, state, functions);
+  if (brain === "local") return local(model, instructions, watch, state);
+  if (!hostedOn()) return strongLocal(instructions, watch, state);
+  return claude(model, instructions, watch, state, functions);
+}
+
+/** The strongest local model, where a hosted one would answer. */
+function strongLocal(instructions: string, watch: Watch, state: State) {
+  const model = strongestLocal();
+  return local(model, instructions, watch, state, { models: [model] });
+}
+
+/** What stands by for the base level: Claude while hosted models are on, and a local model filing by itself while
+ * they are off. It follows the switch at each reply, so a chat that the switch ended starts again on the other side. */
+function standsIn(watch: Watch, state: State): Brain {
+  let hosted: Brain | undefined;
+  let home: Brain | undefined;
+  const now = () => {
+    if (hostedOn()) {
+      hosted ??= claude(config.base.fallback, BASE_INSTRUCTIONS, watch, state, BASE);
+      return hosted;
+    }
+    hosted?.close();
+    hosted = undefined;
+    home ??= makeBase({
+      watch,
+      state,
+      model: strongestLocal(),
+      fallback: () => ({
+        label: "No hosted model",
+        context: [],
+        close() {},
+        reply: () => Promise.reject(new HostedOff()),
+      }),
+    });
+    return home;
+  };
+  return {
+    get label() {
+      return (hostedOn() ? hosted?.label : home?.label) ?? "Stand-in";
+    },
+    context: [],
+    reply: (text, delta) => now().reply(text, delta),
+    close() {
+      hosted?.close();
+      home?.close();
+    },
+  };
 }
 
 // What a function answered, which comes as words or as a list of pieces of them.
@@ -196,10 +241,9 @@ function claude(
     "--include-partial-messages",
     "--verbose",
   ];
-  const child = spawn(config.claude.command, args, {
+  const child = startHosted(args, {
     cwd: config.workspace,
     env: functions.length ? { ...process.env, CLAUDE_CODE_DISABLE_AUTO_MEMORY: "1" } : process.env,
-    stdio: ["pipe", "pipe", "pipe"],
   });
   let closing = false;
   let thought = "";

@@ -18,6 +18,8 @@ const PHRASES: Record<string, string> = {
   timing: "How fast was that?",
   strict: "Commands only.",
   claude: "Switch to Claude.",
+  hostedOn: "Hosted on.",
+  hostedOff: "Hosted off.",
   suggestion: "I suggest larger buttons on the page.",
   more: "And the text too.",
   scratch: "Scratch that.",
