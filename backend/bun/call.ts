@@ -1407,7 +1407,8 @@ export function call(browser: WebSocket, speech: LocalSpeechServer, app?: App) {
         note(HOSTED_OFF);
         setBrain({ brain: "local", model: modelOf("local") });
       }
-      if (hostedOn()) tone("hosted");
+      // A first mate or a local model does not send words to a hosted one, so only these calls begin with the tone.
+      if (hostedOn() && (choice.brain === "claude" || choice.brain === "base")) tone("hosted");
       const server = await speech.ready();
       const opened = await openLocalVoice({ server, events, open, keep: isCommand });
       const thinker = thinking();

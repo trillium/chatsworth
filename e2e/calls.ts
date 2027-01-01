@@ -203,6 +203,19 @@ const CALLS: Record<string, (server: Server) => Promise<void>> = {
     page.send({ t: "stop" });
     await haiku.until("end");
     page.close();
+    // A call an app holds keeps its first mate with hosted models off, and with them on.
+    for (const hosted of [false, true]) {
+      assert.equal((await pick(url, { brain: "mate", hosted })).hosted, hosted);
+      const mate = await holdCall(url);
+      mate.say("question");
+      const work = await mate.until("work");
+      assert.match(work.request, /cat/i);
+      mate.send({ type: "result", id: work.id, text: "Ash is one." });
+      await mate.until("said", /Ash/);
+      await mate.pause(3);
+      mate.say("end");
+      await mate.until("end");
+    }
   },
   // The levels, with stand-ins for the models: the speech is real, and so are the commands, the functions and the log.
   async levels() {
