@@ -39,3 +39,4 @@ A `feat` commit must add or change a file here, and `test/capabilities.test.ts` 
 - [Calls that another app holds](calls-another-app-holds.md)
 - [Hear where the call is](hear-where-the-call-is.md)
 - [The same picks everywhere](same-picks-everywhere.md)
+- [Hosted models on a switch](hosted-on-a-switch.md)

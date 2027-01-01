@@ -6,7 +6,8 @@ Pick once, on any device, and have it hold on all of them.
 
 ## Behavior
 
-1. The server keeps who answers, the model of each brain, how you are heard, the voices and the instructions.
+1. The server keeps who answers, the model of each brain, whether hosted models may be used, how you are heard, the
+   voices and the instructions.
 2. A pick on one page reaches every open page at once.
 3. A call that another app holds begins with the same picks.
 

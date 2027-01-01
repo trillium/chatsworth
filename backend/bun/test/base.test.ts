@@ -13,6 +13,8 @@ import { type Asked, filing, standInOllama } from "./stand-ins/ollama.ts";
 const folder = mkdtempSync(join(tmpdir(), "chatsworth-"));
 config.records = join(folder, "records.jsonl");
 config.log = join(folder, "log.jsonl");
+config.picks = join(folder, "picks.json");
+writeFileSync(config.picks, JSON.stringify({ hosted: true })); // the Claude stand-in starts only while it is on
 // Claude Code's place is taken by a stand-in, which calls the real door.
 config.claude.command = join(folder, "claude");
 const standIn = join(import.meta.dir, "stand-ins", "claude.ts");

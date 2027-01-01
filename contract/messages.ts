@@ -93,10 +93,12 @@ export type Voices = { talk: string; rule: string };
 
 /** Your picks, which the server keeps: the same on every page, and how a call that another app holds begins. */
 export type Picks = {
-  /** Absent until you pick: a page's own call then asks Claude, and an app's call its first mate. */
+  /** Absent until you pick: a page's own call then asks Claude while hosted models are on and a local model while they are off, and an app's call its first mate. */
   brain?: Answerer;
   /** The model picked for each brain that has some. */
   models: Partial<Record<BrainId, string>>;
+  /** Whether a hosted model may be used. Off unless you turn it on, and on until you turn it off. */
+  hosted: boolean;
   listen: "open" | "clicks";
   boost: number;
   voices: Voices;
@@ -213,7 +215,14 @@ export type ToApp =
   | { type: "end" };
 
 /** One that `needs` a list counts only while one is being read. */
-export type Command = { id: string; say: string[]; does: string; needs?: "list" };
+export type Command = {
+  id: string;
+  say: string[];
+  does: string;
+  /** The part of the spoken help that lists it. */
+  category: string;
+  needs?: "list";
+};
 /** A program of yours that a command runs. */
 export type Program = {
   say: string[];

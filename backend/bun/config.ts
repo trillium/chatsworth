@@ -19,7 +19,7 @@ type Given = {
   ollama?: { url?: string; models?: string[] };
   tiny?: { url?: string; ssh?: string; models?: string[] };
   base?: { url?: string; model?: string; fallback?: string };
-  smart?: { model?: string; turns?: number };
+  smart?: { model?: string; local?: string; turns?: number };
   keepMisses?: boolean;
   warm?: boolean;
   tools?: Program[];
@@ -57,14 +57,20 @@ export const config = {
   claude: { command: "claude", models: ["sonnet", "opus", "haiku"], ...given.claude },
   ollama: { url: "http://127.0.0.1:11434", models: ["qwen3-coder:30b"], ...given.ollama },
   tiny: { url: "http://127.0.0.1:11434", ssh: "", models: ["qwen2.5:0.5b"], ...given.tiny },
-  // The base level files what you say: a local model makes the calls, and a Claude model takes over when it can't.
+  // The base level files what you say: a local model makes the calls, and a stand-in takes over when it can't: Claude while hosted
+  // models are on, and a local model while they are off.
   base: {
     url: given.base?.url ?? given.ollama?.url ?? "http://127.0.0.1:11434",
     model: given.base?.model ?? given.ollama?.models?.[0] ?? "qwen3-coder:30b",
     fallback: given.base?.fallback ?? "haiku",
   },
   // The planner, and how many turns "agent smart context" reaches back when you name no number.
-  smart: { model: given.smart?.model ?? "opus", turns: given.smart?.turns ?? 6 },
+  // Its local model stands in while hosted models are off; with none named, the largest one in Ollama.
+  smart: {
+    model: given.smart?.model ?? "opus",
+    local: given.smart?.local,
+    turns: given.smart?.turns ?? 6,
+  },
   tools: given.tools ?? [], // none are built in
   alsoSay: given.alsoSay ?? {}, // more words for the page's own commands, by id
   talon: {

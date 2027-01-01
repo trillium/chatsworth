@@ -5,6 +5,7 @@ import { changed, INSTRUCTIONS, picksFrom } from "../picks.ts";
 
 const usual = {
   models: {},
+  hosted: false,
   listen: "open",
   boost: 1,
   voices: { talk: "F1", rule: "M1" },
@@ -27,6 +28,7 @@ test("picks that do are kept", () => {
   const mine = {
     brain: "claude",
     models: { claude: "haiku" },
+    hosted: true,
     listen: "clicks",
     boost: 4,
     voices: { talk: "M2", rule: "F5" },

@@ -52,6 +52,9 @@ function draw() {
   }
   const [now] = select("brain").selectedOptions;
   write(who.querySelector("span"), now ? nameOf(now) : "");
+  at("who")
+    .querySelector<HTMLElement>(".mark")
+    ?.toggleAttribute("hidden", at("hosted-note").hidden);
 }
 
 export function connectDock() {
@@ -69,5 +72,5 @@ export function connectDock() {
     if (!tray.hidden) lift(false);
   });
   // The scripts of the call write to these whenever a pick changes, theirs or yours.
-  follow(["to-brain", "to-strict", "model", "c-hint", "go"], draw);
+  follow(["to-brain", "to-strict", "model", "c-hint", "go", "hosted-note"], draw);
 }

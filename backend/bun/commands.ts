@@ -5,51 +5,73 @@ import { config } from "./config.ts";
 const OURS: Command[] = [
   {
     id: "next",
+    category: "Reading a reply",
     say: ["go next", "next", "next one", "next part", "go forward"],
     does: "Plays the next part of the reply. No model, no new turn.",
   },
   {
     id: "previous",
+    category: "Reading a reply",
     say: ["go previous", "previous", "previous one", "previous part", "go back"],
     does: "Plays the part before. No model, no new turn.",
   },
   {
     id: "all",
+    category: "Reading a reply",
     say: ["play all", "play off", "play everything", "play the rest", "keep going"],
     does: "Plays every part that is left, without stopping.",
   },
   {
     id: "repeat",
+    category: "Reading a reply",
     say: ["repeat last", "repeat that", "repeat the last", "say that again"],
     does: "Plays the same part again, from memory. No model and no new speech.",
   },
   {
     id: "quiet",
+    category: "Reading a reply",
     say: ["stop", "stop talking", "be quiet", "quiet"],
     does: "Silences the voice, and drops a reply that is still coming.",
   },
   {
     id: "fresh",
+    category: "Who answers",
     say: ["start over", "new chat", "clear chat"],
     does: "Closes the brain's chat and starts an empty one.",
   },
   {
     id: "local",
+    category: "Who answers",
     say: ["switch to local", "use local", "use the local model"],
     does: "Puts a local model in the brain's place, with an empty chat.",
   },
   {
     id: "tiny",
+    category: "Who answers",
     say: ["switch to tiny", "use tiny", "use the tiny model"],
     does: "Puts the tiny model in the brain's place, with an empty chat.",
   },
   {
+    id: "hosted on",
+    say: ["hosted on", "turn hosted on", "allow hosted models"],
+    does: "Lets a hosted model such as Claude answer, and sends it whatever it is asked, the log included. It stays on until you say hosted off.",
+    category: "Who answers",
+  },
+  {
+    id: "hosted off",
+    say: ["hosted off", "turn hosted off", "stop hosted models"],
+    does: "Ends any chat with a hosted model at once. A local model answers from then on.",
+    category: "Who answers",
+  },
+  {
     id: "claude",
+    category: "Who answers",
     say: ["switch to claude", "use claude"],
     does: "Lets Claude answer. From Deterministic, it picks up the chat you left, if there is one.",
   },
   {
     id: "mate",
+    category: "Who answers",
     say: [
       "switch to first mate",
       "switch to the first mate",
@@ -60,6 +82,7 @@ const OURS: Command[] = [
   },
   {
     id: "strict",
+    category: "Who answers",
     say: [
       "switch to deterministic",
       "go deterministic",
@@ -71,16 +94,28 @@ const OURS: Command[] = [
   },
   {
     id: "scratch",
+    category: "Notes",
     say: ["scratch that", "delete that note", "take that back"],
     does: "Takes back the last note you left in this call.",
   },
-  { id: "help", say: ["what can i say", "list commands"], does: "Reads out the main commands." },
+  {
+    id: "help",
+    category: "Help",
+    say: ["what can i say", "list commands"],
+    does: "Reads out the main commands.",
+  },
   {
     id: "timing",
+    category: "Help",
     say: ["how fast was that", "how long did that take"],
     does: "Says how long the last reply took. The numbers come from the page, not a model.",
   },
-  { id: "end", say: ["end call", "end the call", "hang up"], does: "Ends the call." },
+  {
+    id: "end",
+    category: "The call",
+    say: ["end call", "end the call", "hang up"],
+    does: "Ends the call.",
+  },
 ];
 /** Moves around the page. The page does it, wherever it is open on this call. */
 const SHOW: Record<Show, { say: string[]; does: string }> = {
@@ -99,7 +134,9 @@ const SHOW: Record<Show, { say: string[]; does: string }> = {
   files: { say: ["show files"], does: "Shows Files." },
   setup: { say: ["show setup", "show settings"], does: "Shows Setup." },
 };
-const SHOWS = Object.entries(SHOW).map(([id, c]): Command => ({ id: `show ${id}`, ...c }));
+const SHOWS = Object.entries(SHOW).map(
+  ([id, c]): Command => ({ id: `show ${id}`, category: "Moving around", ...c }),
+);
 /** Where one of these commands goes. */
 export const showFor = (id: string) => (id.startsWith("show ") ? (id.slice(5) as Show) : undefined);
 // For a list that one of your programs gave.
@@ -108,16 +145,20 @@ const LISTS: Command[] = [
     id: "more",
     say: ["tell me more", "more about that", "open it", "read it"],
     does: "Reads the text of the item you are at. It works while a list is being read.",
+    category: "Lists",
     needs: "list",
   },
   {
     id: "back",
     say: ["back to the list", "go back to the list"],
     does: "Goes back to the list, where you left it.",
+    category: "Lists",
     needs: "list",
   },
 ];
-const YOURS = config.tools.map(({ say, does }, i): Command => ({ id: `tool ${i}`, say, does }));
+const YOURS = config.tools.map(
+  ({ say, does }, i): Command => ({ id: `tool ${i}`, say, does, category: "Yours" }),
+);
 const withYours = (command: Command): Command => ({
   ...command,
   say: [...command.say, ...(config.alsoSay[command.id] ?? [])],

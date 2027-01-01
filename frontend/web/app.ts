@@ -96,10 +96,10 @@ const VOICES: Record<string, string> = {
 };
 const WHERE: Record<string, string> = {
   claude: "Claude, by way of Claude Code on the server.",
-  base: "A local model that files what you say. Claude takes over when it can't.",
+  base: "A local model that files what you say. Another model takes over when it can't: Claude while hosted models are on, and the strongest local one while they are off.",
   local: "A local model on the server.",
   tiny: "A tiny model. Quick, but often wrong.",
-  mate: "Your first mate, in a call that an app holds. This page's own calls ask Claude.",
+  mate: "Your first mate, in a call that an app holds. This page's own calls ask Claude while hosted models are on, and a local model while they are off.",
   strict: "Nobody. The page matches your words against its list of commands.",
   echo: "Nobody. It repeats you.",
 };
@@ -117,23 +117,39 @@ function pickBrain() {
 
 // The switch: Commands answers only what is on the list, and the other side is the brain you last used.
 let other = "claude";
+const hostedOff = () => picks.now()?.hosted === false;
+/** The side that the switch goes back to: Claude is not one while hosted models are off. */
+const backTo = () => (other === "claude" && hostedOff() ? "local" : other);
+let chosen = "claude"; // what the list held when a pick was last accepted
 function showSwitch() {
   const brain = input("brain").value;
   if (brain !== "strict") other = brain;
-  const name = $("brain").querySelector(`[value=${other}]`)?.textContent;
+  const name = $("brain").querySelector(`[value=${backTo()}]`)?.textContent;
   $("to-brain").textContent = name ?? other;
   $("to-strict").setAttribute("aria-pressed", String(brain === "strict"));
   $("to-brain").setAttribute("aria-pressed", String(brain !== "strict"));
 }
+/** Who answers a call that picked nothing, or Claude: Claude only while hosted models are on. */
+const shownBrain = (now: Picks) =>
+  (now.brain ?? "claude") === "claude" && !now.hosted ? "local" : (now.brain ?? "claude");
 function pickedBrain() {
+  // Asking for Claude while hosted models are off changes nothing, on the page or on the server.
+  if (input("brain").value === "claude" && hostedOff()) {
+    input("brain").value = chosen;
+    $("hosted-refused").hidden = false;
+    pickBrain();
+    return showSwitch();
+  }
+  chosen = input("brain").value;
+  $("hosted-refused").hidden = true;
   pickBrain();
   picks.pick({ brain: input("brain").value as Answerer });
   if (joined.on()) return answerWith();
   showSwitch();
 }
 const flip = (on: boolean) => {
-  if (live) return tell({ t: "strict", on, brain: other });
-  input("brain").value = on ? "strict" : other;
+  if (live) return tell({ t: "strict", on, brain: backTo() });
+  input("brain").value = on ? "strict" : backTo();
   pickedBrain();
 };
 $("to-strict").onclick = () => flip(true);
@@ -161,6 +177,7 @@ const pickVoices = () =>
   picks.pick({ voices: { talk: input("voice-talk").value, rule: input("voice-rule").value } });
 $("voice-talk").onchange = pickVoices;
 $("voice-rule").onchange = pickVoices;
+$("hosted").onchange = () => picks.pick({ hosted: input("hosted").value === "on" });
 $("listen").onchange = () => picks.pick({ listen: input("listen").value as Picks["listen"] });
 $("boost").onchange = () => picks.pick({ boost: Number(input("boost").value) });
 $("instructions").onchange = () => picks.pick({ instructions: input("instructions").value });
@@ -170,12 +187,17 @@ function showPicks() {
   const now = picks.now();
   if (!now) return;
   if (!audio && !joined.on()) {
-    input("brain").value = now.brain ?? "claude";
+    input("brain").value = shownBrain(now);
+    chosen = input("brain").value;
     pickBrain();
     showSwitch();
     input("listen").value = now.listen;
     wordsBox(live, byClick());
   }
+  input("hosted").value = now.hosted ? "on" : "off";
+  if (now.hosted) $("hosted-refused").hidden = true;
+  $("hosted-note").hidden = !now.hosted;
+  showSwitch();
   input("boost").value = String(now.boost);
   input("voice-talk").value = now.voices.talk;
   input("voice-rule").value = now.voices.rule;
@@ -423,6 +445,7 @@ function receive(m: ToPage & { ago?: number }) {
   if (m.t === "load") loadNow(m);
   if (m.t === "brain") {
     input("brain").value = m.brain;
+    chosen = m.brain; // a refused pick goes back to who is listening in this call
     if (m.other && joined.on()) other = m.other;
     pickBrain();
     showSwitch();

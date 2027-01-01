@@ -23,6 +23,8 @@ export function standInOllama(answer: (asked: Asked) => Answered | Promise<Answe
     port: 0,
     hostname: "127.0.0.1",
     async fetch(request) {
+      if (new URL(request.url).pathname === "/api/tags")
+        return Response.json({ models: [{ name: "stand-in", size: 1 }] });
       if (new URL(request.url).pathname === "/api/ps") return Response.json({ models: [] });
       const body = (await request.json()) as Asked;
       if (!body.messages.length) return Response.json({ done: true }); // only loads the model

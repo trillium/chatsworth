@@ -35,6 +35,7 @@
     --color-dim: #b8b1a1;
     --color-line: #4a453b;
     --color-soft: #2a2722;
+    --color-warn: #f0a878;
     @apply bg-bar text-ink relative z-2 w-full flex-none px-3;
     padding-bottom: max(10px, env(safe-area-inset-bottom));
     touch-action: manipulation;
@@ -104,12 +105,15 @@
     #who {
       @apply flex-[0_1_auto] px-2.5 text-sm leading-tight;
     }
+    #who .mark {
+      @apply text-warn text-xs font-semibold;
+    }
     #go {
       @apply bg-hi min-w-26 text-[17px] text-white;
       color: light-dark(#fff, #12110f);
     }
     /* Too narrow for the name and its arrow side by side: the arrow goes above, so that the row fits from 375 up. */
-    @media (width < 430px) {
+    @media (width < 450px) {
       @apply gap-1;
       #who {
         @apply min-w-11.5 flex-col-reverse gap-0 px-1 py-0;
