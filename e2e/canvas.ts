@@ -1,5 +1,5 @@
 // The canvas in a headless browser: its slides, how you move over them, and a call held on it.
-// bun e2e/canvas.ts [fits] [moves] [call] [said] [clicks] [back]
+// bun e2e/canvas.ts [fits] [moves] [call] [said] [clicks] [bar]
 // It checks what the canvas was asked to be: one screen at a time, nothing that scrolls down, the controls at the
 // bottom, a zoom out to everything, the steps as a graph of their own, and spoken words that move you.
 import assert from "node:assert/strict";
@@ -69,8 +69,24 @@ const pinch = (client: CDPSession, from: number, to: number) => {
   return touch(client, pair(from), pair(to));
 };
 
+/** What a person could not see or reach of the controls. */
+const cutBar = (page: Page) =>
+  page.evaluate(() => {
+    const wrong: string[] = [];
+    const dock = document.getElementById("dock")?.getBoundingClientRect();
+    for (const b of document.querySelectorAll<HTMLElement>("#dock button")) {
+      if (!b.offsetParent) continue;
+      if (b.scrollWidth > b.clientWidth + 1) wrong.push(`the button ${b.textContent} is cut`);
+      const box = b.getBoundingClientRect();
+      if (box.bottom > innerHeight || box.top < innerHeight * 0.75) wrong.push("a control is far");
+      const off = Math.ceil(Math.max(-box.left, box.right - innerWidth));
+      if (off > 0) wrong.push(`${b.ariaLabel ?? b.textContent} is off the side by ${off}`);
+    }
+    if (!dock || dock.bottom > innerHeight) wrong.push("the controls are off the screen");
+    return wrong;
+  });
 /** What a person could not see on a slide: cut words, or a slide that would have to scroll down. */
-const cutOff = (page: Page) =>
+const cutSlides = (page: Page) =>
   page.evaluate(() => {
     const wrong: string[] = [];
     if (document.documentElement.scrollHeight > innerHeight) wrong.push("the page scrolls");
@@ -93,17 +109,9 @@ const cutOff = (page: Page) =>
       if (line?.clientHeight && line.scrollHeight > line.clientHeight + 2)
         wrong.push(`${view.id} cuts its headline`);
     }
-    const dock = document.getElementById("dock")?.getBoundingClientRect();
-    for (const b of document.querySelectorAll<HTMLElement>("#dock button")) {
-      if (!b.offsetParent) continue;
-      if (b.scrollWidth > b.clientWidth + 1) wrong.push(`the button ${b.textContent} is cut`);
-      const box = b.getBoundingClientRect();
-      if (box.bottom > innerHeight || box.top < innerHeight * 0.75) wrong.push("a control is far");
-      if (box.left < 0 || box.right > innerWidth) wrong.push("a control is off the side");
-    }
-    if (!dock || dock.bottom > innerHeight) wrong.push("the controls are off the screen");
     return wrong;
   });
+const cutOff = async (page: Page) => [...(await cutSlides(page)), ...(await cutBar(page))];
 
 const TESTS: Tests = {
   async fits({ url }) {
@@ -128,6 +136,24 @@ const TESTS: Tests = {
       await page.screenshot({ path: shot(`canvas-${name}-setup`) });
       await close();
     }
+  },
+  // Asked for: the first row of the bar fits at every phone width from 375 up, whoever answers.
+  async bar({ url }) {
+    const { page, close } = await open(url, "question", SMALL);
+    await page.click("#who");
+    const names = await page.locator("#tray [data-for=brain] button").allInnerTexts();
+    assert.ok(names.includes("Commands"), `the tray offers ${names}`);
+    const wrong: string[] = [];
+    for (const name of names) {
+      await page.click(`#tray [data-for=brain] button:text-is("${name}")`);
+      assert.equal(await page.innerText("#who"), name);
+      for (const width of [375, 390, 393, 402, 412, 430, 440]) {
+        await page.setViewportSize({ width, height: SMALL.height });
+        for (const cut of await cutBar(page)) wrong.push(`${name} at ${width}: ${cut}`);
+      }
+    }
+    assert.deepEqual(wrong, []);
+    await close();
   },
   async moves({ url }) {
     const { page, close } = await open(url, "question", PHONE);
