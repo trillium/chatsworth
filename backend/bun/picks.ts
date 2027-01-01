@@ -24,7 +24,7 @@ export function picksFrom(given: Given): Picks {
   }
   const brain = ANSWERERS.find((name) => name === given.brain);
   return {
-    ...(brain && { brain }), // none picked yet: a page's own call asks Claude, and an app's call its first mate
+    ...(brain && { brain }), // none picked yet: a page's own call asks Claude while hosted models are on, and a local model while they are off; an app's call its first mate
     models,
     hosted: given.hosted === true,
     listen: given.listen === "clicks" ? "clicks" : "open",

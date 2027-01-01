@@ -9,8 +9,8 @@ import type { BrainId, Brains, ChatMessage, Phase, Tokens } from "../../contract
 import { BASE_INSTRUCTIONS, makeBase } from "./base.ts";
 import { config } from "./config.ts";
 import { DOOR, DOOR_FILE } from "./door.ts";
-import { BASE } from "./functions.ts";
-import { HostedOff, hostedOn, startHosted, strongestLocal } from "./hosted.ts";
+import { BASE, callFn, named, schemaOf } from "./functions.ts";
+import { hostedEpoch, hostedOn, startHosted, strongestLocal } from "./hosted.ts";
 import type { Called } from "./log.ts";
 
 // Claude Code runs in this folder, which stays empty.
@@ -74,6 +74,7 @@ export function makeBrain(wanted: {
       watch,
       state,
       fallback: (hear) => standsIn(hear, state),
+      standsIn: () => (hostedOn() ? "Claude" : "A local model"),
     });
   if (brain === "mate")
     return {
@@ -102,50 +103,45 @@ export function makeBrain(wanted: {
       many: true,
       options: { num_predict: 80, repeat_penalty: 1.2, num_ctx: 4096 },
     });
-  if (brain === "local") return local(model, instructions, watch, state);
-  if (!hostedOn()) return strongLocal(instructions, watch, state);
+  // The model is named by the caller, and is not always one of the settings' list: the planner's is the largest.
+  if (brain === "local")
+    return local(model, instructions, watch, state, {
+      models: model ? [model] : BRAINS.local.models,
+      functions,
+    });
   return claude(model, instructions, watch, state, functions);
 }
 
-/** The strongest local model, where a hosted one would answer. */
-function strongLocal(instructions: string, watch: Watch, state: State) {
-  const model = strongestLocal();
-  return local(model, instructions, watch, state, { models: [model] });
-}
-
 /** What stands by for the base level: Claude while hosted models are on, and a local model filing by itself while
- * they are off. It follows the switch at each reply, so a chat that the switch ended starts again on the other side. */
+ * they are off. It follows the switch at each reply, and a hosted chat that the switch ended starts again. */
 function standsIn(watch: Watch, state: State): Brain {
-  let hosted: Brain | undefined;
+  let hosted: { brain: Brain; epoch: number } | undefined;
   let home: Brain | undefined;
   const now = () => {
     if (hostedOn()) {
-      hosted ??= claude(config.base.fallback, BASE_INSTRUCTIONS, watch, state, BASE);
-      return hosted;
+      if (hosted && hosted.epoch !== hostedEpoch()) {
+        hosted.brain.close();
+        hosted = undefined;
+      }
+      hosted ??= {
+        brain: claude(config.base.fallback, BASE_INSTRUCTIONS, watch, state, BASE),
+        epoch: hostedEpoch(),
+      };
+      return hosted.brain;
     }
-    hosted?.close();
+    hosted?.brain.close();
     hosted = undefined;
-    home ??= makeBase({
-      watch,
-      state,
-      model: strongestLocal(),
-      fallback: () => ({
-        label: "No hosted model",
-        context: [],
-        close() {},
-        reply: () => Promise.reject(new HostedOff()),
-      }),
-    });
+    home ??= makeBase({ watch, state, url: config.ollama.url, model: strongestLocal() });
     return home;
   };
   return {
     get label() {
-      return (hostedOn() ? hosted?.label : home?.label) ?? "Stand-in";
+      return (hostedOn() ? hosted?.brain.label : home?.label.replace(/^Base: /, "")) ?? "Stand-in";
     },
     context: [],
     reply: (text, delta) => now().reply(text, delta),
     close() {
-      hosted?.close();
+      hosted?.brain.close();
       home?.close();
     },
   };
@@ -403,6 +399,7 @@ type OllamaLine = {
   eval_duration?: number;
   load_duration?: number;
 };
+type ToolCall = { function: { name: string; arguments: unknown } };
 type LocalOptions = {
   url?: string;
   models?: string[];
@@ -412,7 +409,11 @@ type LocalOptions = {
   /** Whether the server keeps several models loaded at once. */
   many?: boolean;
   options?: Record<string, number>;
+  /** Functions it may call, by name, before it answers. */
+  functions?: string[];
 };
+
+const CALL_ROUNDS = 3; // times a model may ask for functions before it must answer
 
 // A model in Ollama on the server. We send the whole conversation every turn.
 function local(
@@ -427,9 +428,14 @@ function local(
     before,
     many,
     options = {},
+    functions = [],
   }: LocalOptions = {},
 ): Brain {
   const m = pick(models, model);
+  const tools = named(functions).map((fn) => ({
+    type: "function",
+    function: { name: fn.name, description: fn.does, parameters: schemaOf(fn) },
+  }));
   const history: ChatMessage[] = [];
   const stop = new AbortController();
   const loaded = async (): Promise<LoadedModel[]> => {
@@ -437,7 +443,10 @@ function local(
     return ((await response.json()) as { models?: LoadedModel[] }).models ?? [];
   };
   // Asking a loaded model for another context size makes Ollama reload it, after every other job on it ends.
-  const chat = async (body: { stream: boolean; messages: ChatMessage[] }, signal = stop.signal) => {
+  const chat = async (
+    body: { stream: boolean; messages: unknown[]; tools?: unknown[] },
+    signal = stop.signal,
+  ) => {
     const size = (await loaded()).find((x) => x.name === m)?.context_length ?? 8192;
     return fetch(`${url}/api/chat`, {
       method: "POST",
@@ -511,7 +520,7 @@ function local(
     label: `${m} in Ollama on ${where}`,
     context: history,
     async reply(text, delta = () => {}) {
-      const messages: ChatMessage[] = [
+      const messages: unknown[] = [
         { role: "system", content: instructions },
         ...history,
         { role: "user", content: text },
@@ -530,10 +539,32 @@ function local(
       });
       try {
         await before?.();
-        const response = await chat(
-          { stream: true, messages },
-          AbortSignal.any([stop.signal, mine.signal]),
-        );
+        const signal = AbortSignal.any([stop.signal, mine.signal]);
+        // Functions are called in rounds that are not streamed; the words after them are.
+        for (let round = 0; functions.length && round < CALL_ROUNDS; round++) {
+          const answer = (await (
+            await chat({ stream: false, messages, tools }, signal)
+          ).json()) as { error?: string; message?: { tool_calls?: ToolCall[] } };
+          if (answer.error) throw new Error(answer.error);
+          const calls = answer.message?.tool_calls ?? [];
+          if (!calls.length) break;
+          settled();
+          state({ phase: "writing", detail: "It is calling functions." });
+          messages.push({ role: "assistant", content: "", tool_calls: calls });
+          for (const { function: call } of calls) {
+            const args =
+              typeof call.arguments === "string" ? JSON.parse(call.arguments) : call.arguments;
+            const result = callFn(call.name, args, functions);
+            watch({
+              title: `It called ${call.name}`,
+              text: `${JSON.stringify(args)}\n\n${result.text}`,
+              called: { name: call.name, args, ok: result.ok, by: m },
+              answered: result.text,
+            });
+            messages.push({ role: "tool", tool_name: call.name, content: result.text });
+          }
+        }
+        const response = await chat({ stream: true, messages }, signal);
         if (!response.ok || !response.body)
           throw new Error(`Ollama answered HTTP ${response.status}`);
         const input = Readable.fromWeb(response.body as unknown as ReadableStream);

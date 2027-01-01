@@ -51,8 +51,10 @@ function draw() {
     }
   }
   const [now] = select("brain").selectedOptions;
-  const hosted = !at("hosted-note").hidden;
-  write(who.querySelector("span"), now ? `${nameOf(now)}${hosted ? " · hosted on" : ""}` : "");
+  write(who.querySelector("span"), now ? nameOf(now) : "");
+  at("who")
+    .querySelector<HTMLElement>(".mark")
+    ?.toggleAttribute("hidden", at("hosted-note").hidden);
 }
 
 export function connectDock() {

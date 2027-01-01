@@ -49,15 +49,15 @@ app can do, one file an ability, is in [.capabilities](.capabilities/README.md).
 
 ## Brains
 
-| Brain         | What it needs                                                                                              |
-| ------------- | ---------------------------------------------------------------------------------------------------------- |
-| Claude        | [Claude Code](https://claude.com/claude-code), signed in. It gets no tools, and an empty folder to run in. |
-| Base          | [Ollama](https://ollama.com) and a model that can call functions, with Claude to take over: see Levels     |
-| Local model   | [Ollama](https://ollama.com) and a model from your settings                                                |
-| Tiny model    | The same, here or on a second computer that `tiny.ssh` names                                               |
-| Deterministic | Nothing. Only the listed commands act.                                                                     |
-| First mate    | An app that holds the call: see below                                                                      |
-| Echo          | Nothing. It repeats your words.                                                                            |
+| Brain         | What it needs                                                                                                 |
+| ------------- | ------------------------------------------------------------------------------------------------------------- |
+| Claude        | [Claude Code](https://claude.com/claude-code), signed in. It gets no tools, and an empty folder to run in.    |
+| Base          | [Ollama](https://ollama.com) and a model that can call functions, with another model to take over: see Levels |
+| Local model   | [Ollama](https://ollama.com) and a model from your settings                                                   |
+| Tiny model    | The same, here or on a second computer that `tiny.ssh` names                                                  |
+| Deterministic | Nothing. Only the listed commands act.                                                                        |
+| First mate    | An app that holds the call: see below                                                                         |
+| Echo          | Nothing. It repeats your words.                                                                               |
 
 ## By voice
 
@@ -70,7 +70,8 @@ app can do, one file an ability, is in [.capabilities](.capabilities/README.md).
   `data/notes.jsonl`.
 
 Short tones say where you are: three rising notes when the call is on and three falling when it ends, one high note when
-your words are taken, and two of the same note when there is more of the reply to hear.
+your words are taken, two of the same note when there is more of the reply to hear, and four soft notes when hosted
+models are switched on.
 
 What you say over the voice counts. It is taken for the voice heard back only if it began while the voice could be heard,
 repeats its words in order, and is no command.
@@ -81,7 +82,8 @@ Three ways of listening, changed by voice alone. The words are matched against r
 model decides which one listens.
 
 - **"Agent base"** files what you say. A model hears each thing and files it under a topic, by calling a function. The
-  local model that `base` names in the settings is asked first, and a Claude model takes what it can't do. You hear what
+  local model that `base` names in the settings is asked first, and another model takes what it can't do: Claude while
+  hosted models are on, and the strongest local one while they are off. You hear what
   the functions answered, such as "Filed under garden", never a model's own word for it. "What do I have?" reads the
   topics back.
 - **"Agent commands"** is Deterministic: no model hears you.

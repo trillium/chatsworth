@@ -1,15 +1,18 @@
-// The hosted switch: captain's ask that with it off no level, fallback or planner starts a hosted model, and that
-// switching off in a call ends the hosted chat at once. The hosted program is a stand-in that records every start.
+// The hosted switch: with it off no level, fallback or planner starts a hosted model, and switching off in a call
+// ends the hosted chat at once. The hosted program is a stand-in that records every start.
 import { afterAll, beforeEach, expect, test } from "bun:test";
 import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { makeBase } from "../base.ts";
 import { makeBrain } from "../brain.ts";
 import { config } from "../config.ts";
 import { PLANNER } from "../functions.ts";
 import { HOSTED_OFF, HostedOff, hostedOn, largest, startHosted } from "../hosted.ts";
+import { logLine } from "../log.ts";
 import { picks, update } from "../picks.ts";
-import { standInOllama } from "./stand-ins/ollama.ts";
+import { readKept } from "../records.ts";
+import { type Asked, filing, standInOllama } from "./stand-ins/ollama.ts";
 
 const folder = mkdtempSync(join(tmpdir(), "chatsworth-"));
 config.picks = join(folder, "picks.json");
@@ -24,10 +27,19 @@ writeFileSync(
 );
 chmodSync(config.claude.command, 0o755);
 
-const local = standInOllama(() => ({ content: "A local model here." }));
+const STRONG = "the-strongest";
+// The strongest model files and looks into the log; any other one answers in words only.
+const local = standInOllama((asked: Asked) => {
+  if (asked.model !== STRONG) return { content: "A local model here." };
+  if (asked.messages.some((m) => m.tool_name === "search_log"))
+    return { content: "We decided on the cat." };
+  if (asked.tools?.some((tool) => tool.function.name === "search_log"))
+    return { calls: [["search_log", { words: "cat" }]] };
+  return filing(asked);
+});
 config.ollama.url = local.url;
 config.base.url = local.url;
-config.smart.local = "the-strongest";
+config.smart.local = STRONG;
 afterAll(() => {
   local.stop();
   rmSync(folder, { recursive: true, force: true });
@@ -61,26 +73,65 @@ test("hosted models are off until you turn them on, and the switch is kept", () 
   expect(JSON.parse(readFileSync(config.picks, "utf8")).hosted).toBe(true);
 });
 
-test("off: asking for Claude, its planner with functions, and the base level start no hosted program", async () => {
-  const claude = makeBrain({ brain: "claude", model: "opus", instructions: "" });
-  expect(await claude.reply("hello")).toBe("A local model here.");
-  const planner = makeBrain({
-    brain: "claude",
-    model: "opus",
-    instructions: "",
-    functions: PLANNER,
-  });
-  expect(await planner.reply("what did we decide")).toBe("A local model here.");
-  claude.close();
-  planner.close();
+test("off: asking for Claude starts no hosted program", async () => {
+  expect(() => makeBrain({ brain: "claude", model: "opus", instructions: "" })).toThrow(HOSTED_OFF);
   expect(started()).toEqual([]);
 });
 
-test("off: the base level's stand-in is a local model, so a local model that files nothing starts no hosted program", async () => {
-  const brain = makeBrain({ brain: "base", instructions: "" });
-  await brain.reply("remember to buy milk").catch(() => {}); // nothing is filed and nothing may stand in
-  brain.close();
+test("off: the planner is the strongest local model, which calls the log's functions itself", async () => {
+  local.asked.length = 0;
+  logLine({ call: "a", u: 1, who: "you", text: "My cat needs a bed.", kind: "talk" });
+  const planner = makeBrain({
+    brain: "local",
+    model: STRONG,
+    instructions: "",
+    functions: PLANNER,
+  });
+  expect(await planner.reply("what did we decide about her?")).toBe("We decided on the cat.");
+  planner.close();
+  expect(new Set(local.asked.map((asked) => asked.model))).toEqual(new Set([STRONG]));
+  expect(local.asked[0]?.tools?.map((tool) => tool.function.name).sort()).toEqual(
+    [...PLANNER].sort(),
+  );
   expect(started()).toEqual([]);
+});
+
+test("off: when the base model files nothing, a local model stands in, and no hosted program starts", async () => {
+  local.asked.length = 0;
+  rmSync(config.records, { force: true });
+  const brain = makeBrain({ brain: "base", instructions: "" });
+  expect(await brain.reply("My cat needs a new bed.")).toBe("Filed under cats.");
+  brain.close();
+  expect(local.asked.map((asked) => asked.model).at(-1)).toBe(STRONG);
+  expect(readKept()).toMatchObject([{ topic: "cats", text: "My cat needs a new bed." }]);
+  expect(started()).toEqual([]);
+});
+
+test("a local stand-in with nothing behind it reports a failure, and the next words try again", async () => {
+  let failing = true;
+  const flaky = standInOllama(() =>
+    failing
+      ? { error: "out of memory" }
+      : filing({ model: "m", messages: [{ role: "user", content: "a cat" }] }),
+  );
+  const brain = makeBase({ url: flaky.url, model: "m", watch() {}, state() {} });
+  await expect(brain.reply("a cat")).rejects.toThrow("out of memory");
+  failing = false;
+  expect(await brain.reply("a cat")).toBe("Filed under cats.");
+  brain.close();
+  flaky.stop();
+});
+
+test("a Claude chat that the switch ended is not used again after it is switched back on", async () => {
+  update({ hosted: true });
+  const brain = makeBrain({ brain: "base", instructions: "" });
+  await brain.reply("remember nothing").catch(() => {}); // the base model files nothing, so Claude stands in
+  expect(started()).toHaveLength(1);
+  update({ hosted: false });
+  update({ hosted: true });
+  await brain.reply("again").catch(() => {});
+  expect(started()).toHaveLength(2); // a new chat, not the killed one
+  brain.close();
 });
 
 test("the gate itself refuses a start while off, with the words to say", () => {

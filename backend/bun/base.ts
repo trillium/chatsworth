@@ -1,5 +1,5 @@
-// The base level's brain: it files what you say by calling functions. A local model is asked first, and a Claude
-// model stands by. What you hear is what the functions answered, never a model's own claim that something was saved.
+// The base level's brain: it files what you say by calling functions. A local model is asked first, and a model
+// stands by: Claude while hosted models are on, a local model while they are off. What you hear is what the functions answered, never a model's own claim that something was saved.
 import type { ChatMessage } from "../../contract/messages.ts";
 import type { Brain, State, Watch } from "./brain.ts";
 import { config } from "./config.ts";
@@ -66,8 +66,11 @@ function spoken(made: Made[]) {
 export function makeBase(wanted: {
   watch: Watch;
   state: State;
-  /** The Claude model that stands by, with the same instructions and functions. It reports its calls to `watch`. */
-  fallback: (watch: Watch) => Brain;
+  /** The model that stands by, with the same instructions and functions. It reports its calls to `watch`. With none,
+   * a failure is reported and the next words try the local model again. */
+  fallback?: (watch: Watch) => Brain;
+  /** What the person hears the stand-in called. */
+  standsIn?: () => string;
   url?: string;
   model?: string;
   waitMs?: number;
@@ -174,8 +177,9 @@ export function makeBase(wanted: {
   }
   const nudge = (): Message => ({ role: "user", content: NUDGE });
 
-  /** The Claude model takes these words. Its own words are read out only when it called nothing. */
+  /** The stand-in takes these words. Its own words are read out only when it called nothing. */
   async function standIn(text: string) {
+    if (!wanted.fallback) throw new Error("Nothing stands in.");
     other ??= wanted.fallback((seen) => {
       const called = seen.called && { ...seen.called, by: other?.label };
       if (called)
@@ -195,13 +199,17 @@ export function makeBase(wanted: {
     } catch (error) {
       if (stop.signal.aborted) throw error;
       watch({ title: "The local model did not manage", text: messageOf(error) });
+      if (!wanted.fallback) throw error;
       handedOver = true;
-      state({ phase: "asked", detail: "The local model did not manage. Claude has it now." });
-      return `The local model did not manage, so Claude is filing from now on. ${await standIn(text)}`;
+      const by = wanted.standsIn?.() ?? "Claude";
+      state({ phase: "asked", detail: `The local model did not manage. ${by} has it now.` });
+      return `The local model did not manage, so ${by} is filing from now on. ${await standIn(text)}`;
     }
     if (made.some((one) => one.ok)) return spoken(made);
-    watch({ title: "The local model called nothing that worked", text: "Claude takes this one." });
-    state({ phase: "asked", detail: "The local model called nothing. Claude takes this one." });
+    if (!wanted.fallback) return NOTHING;
+    const by = wanted.standsIn?.() ?? "Claude";
+    watch({ title: "The local model called nothing that worked", text: `${by} takes this one.` });
+    state({ phase: "asked", detail: `The local model called nothing. ${by} takes this one.` });
     return standIn(text).catch(() => NOTHING);
   }
 

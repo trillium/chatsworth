@@ -57,7 +57,8 @@ export const config = {
   claude: { command: "claude", models: ["sonnet", "opus", "haiku"], ...given.claude },
   ollama: { url: "http://127.0.0.1:11434", models: ["qwen3-coder:30b"], ...given.ollama },
   tiny: { url: "http://127.0.0.1:11434", ssh: "", models: ["qwen2.5:0.5b"], ...given.tiny },
-  // The base level files what you say: a local model makes the calls, and a Claude model takes over when it can't.
+  // The base level files what you say: a local model makes the calls, and a stand-in takes over when it can't: Claude while hosted
+  // models are on, and a local model while they are off.
   base: {
     url: given.base?.url ?? given.ollama?.url ?? "http://127.0.0.1:11434",
     model: given.base?.model ?? given.ollama?.models?.[0] ?? "qwen3-coder:30b",

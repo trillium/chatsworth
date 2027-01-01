@@ -37,7 +37,7 @@ function standIns(folder: string, detector: boolean, trainer: string, models?: M
   const thinking = models && {
     claude: { ...settings.claude, command: claude },
     base: { url: models.ollama, model: "stand-in" },
-    smart: { model: "opus" },
+    smart: { model: "opus", local: "stand-in-strong" },
   };
   const samples = { sounds: ["lip pop"], seconds: 3, trainer };
   const all = { ...settings, keepMisses: true, tools: [tasks], clicks, samples, ...thinking };
@@ -59,7 +59,8 @@ export async function startServer({
   const log = join(folder, "log.jsonl");
   const records = join(folder, "records.jsonl");
   const samples = join(folder, "samples");
-  // The calls here ask the Claude stand-in, which a call may start only while hosted models are on.
+  // A call may start Claude only while hosted models are on. Calls that pass `models` ask the Claude stand-in; the
+  // others run the real Claude Code, as README.md says.
   writeFileSync(join(folder, "picks.json"), JSON.stringify({ hosted }));
   const name = process.env.CHATSWORTH_BACKEND ?? "bun";
   const [command, ...args] = BACKENDS[name] ?? [];

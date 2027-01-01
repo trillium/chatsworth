@@ -294,6 +294,31 @@ const CALLS: Record<string, (server: Server) => Promise<void>> = {
       await call.until("Claude", (m) => m.t === "brain" && m.brain === "claude");
       call.say("hostedOff");
       await call.until("a local model", (m) => m.t === "brain" && m.brain === "local");
+      await call.packet("played");
+      await call.pause(4);
+      // The planner is the strongest local model while hosted models are off.
+      call.say("smart");
+      await call.until(
+        "the strongest local model",
+        (m) => m.t === "brain" && m.brain === "local" && m.model === "stand-in-strong",
+      );
+      await call.packet("played");
+      await call.pause(4);
+      // Switching off with Claude behind commands-only mode leaves it commands-only.
+      call.say("hostedOn");
+      await call.packet("played");
+      await call.pause(4);
+      call.send({ t: "use", brain: "claude", model: "haiku" });
+      await call.until("Claude", (m) => m.t === "brain" && m.brain === "claude");
+      call.send({ t: "strict", on: true, brain: "claude" });
+      await call.until("Deterministic", (m) => m.t === "brain" && m.brain === "strict");
+      const before = call.seen.length;
+      call.say("hostedOff");
+      await call.until(
+        "local behind commands only",
+        (m) => m.t === "brain" && m.brain === "strict" && m.other === "local",
+      );
+      assert.ok(!call.seen.slice(before).some((m) => m.t === "brain" && m.brain === "local"));
       call.hangUp();
     } finally {
       server.stop();

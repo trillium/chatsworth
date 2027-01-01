@@ -93,7 +93,7 @@ export type Voices = { talk: string; rule: string };
 
 /** Your picks, which the server keeps: the same on every page, and how a call that another app holds begins. */
 export type Picks = {
-  /** Absent until you pick: a page's own call then asks Claude, and an app's call its first mate. */
+  /** Absent until you pick: a page's own call then asks Claude while hosted models are on and a local model while they are off, and an app's call its first mate. */
   brain?: Answerer;
   /** The model picked for each brain that has some. */
   models: Partial<Record<BrainId, string>>;

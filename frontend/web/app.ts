@@ -96,10 +96,10 @@ const VOICES: Record<string, string> = {
 };
 const WHERE: Record<string, string> = {
   claude: "Claude, by way of Claude Code on the server.",
-  base: "A local model that files what you say. Claude takes over when it can't.",
+  base: "A local model that files what you say. Another model takes over when it can't: Claude while hosted models are on, and the strongest local one while they are off.",
   local: "A local model on the server.",
   tiny: "A tiny model. Quick, but often wrong.",
-  mate: "Your first mate, in a call that an app holds. This page's own calls ask Claude.",
+  mate: "Your first mate, in a call that an app holds. This page's own calls ask Claude while hosted models are on, and a local model while they are off.",
   strict: "Nobody. The page matches your words against its list of commands.",
   echo: "Nobody. It repeats you.",
 };
@@ -125,7 +125,15 @@ function showSwitch() {
   $("to-strict").setAttribute("aria-pressed", String(brain === "strict"));
   $("to-brain").setAttribute("aria-pressed", String(brain !== "strict"));
 }
+/** Who answers a call that picked nothing, or Claude: Claude only while hosted models are on. */
+const shownBrain = (now: Picks) =>
+  (now.brain ?? "claude") === "claude" && !now.hosted ? "local" : (now.brain ?? "claude");
 function pickedBrain() {
+  const now = picks.now();
+  if (input("brain").value === "claude" && now && !now.hosted) {
+    input("brain").value = shownBrain(now);
+    $("hosted-refused").hidden = false;
+  }
   pickBrain();
   picks.pick({ brain: input("brain").value as Answerer });
   if (joined.on()) return answerWith();
@@ -171,13 +179,14 @@ function showPicks() {
   const now = picks.now();
   if (!now) return;
   if (!audio && !joined.on()) {
-    input("brain").value = now.brain ?? "claude";
+    input("brain").value = shownBrain(now);
     pickBrain();
     showSwitch();
     input("listen").value = now.listen;
     wordsBox(live, byClick());
   }
   input("hosted").value = now.hosted ? "on" : "off";
+  $("hosted-refused").hidden = true;
   $("hosted-note").hidden = !now.hosted;
   input("boost").value = String(now.boost);
   input("voice-talk").value = now.voices.talk;
