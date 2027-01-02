@@ -150,6 +150,7 @@ export async function drawSteps(then: () => void) {
 
 /** A step you tapped while close to it: opens what it carried. */
 export function openStep(part: Element) {
+  if (!at("graph").contains(part)) return false;
   const id = part.closest(".node")?.id.match(/flowchart-(\w+)-/)?.[1];
   const row = frontRow();
   if (!id || !row) return false;

@@ -243,6 +243,15 @@
       opacity: 1 !important;
     }
   }
+  #map {
+    @apply min-h-0 flex-1;
+  }
+  #v-map .whole {
+    @apply px-2;
+  }
+  [data-level="part"] #world:has(#v-map:not([inert])) {
+    will-change: auto; /* or the small words in a box would be a blur */
+  }
   @keyframes beat {
     50% {
       opacity: 0.6;

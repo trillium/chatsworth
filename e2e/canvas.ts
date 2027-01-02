@@ -1,5 +1,5 @@
 // The canvas in a headless browser: its slides, how you move over them, and a call held on it.
-// bun e2e/canvas.ts [fits] [moves] [call] [said] [clicks] [bar]
+// bun e2e/canvas.ts [fits] [moves] [call] [said] [clicks] [bar] [map]
 // It checks what the canvas was asked to be: one screen at a time, nothing that scrolls down, the controls at the
 // bottom, a zoom out to everything, the steps as a graph of their own, and spoken words that move you.
 import assert from "node:assert/strict";
@@ -12,6 +12,7 @@ const SLIDES = [
   ["v-now", "v-steps", "v-earlier", "v-compare"],
   ["v-sounds", "v-missed", "v-voice", "v-mind"],
   ["side-files", "v-commands", "v-voices", "v-brain"],
+  ["v-map"],
 ];
 
 /** Waits until this slide fills the screen above the controls. */
@@ -297,6 +298,26 @@ const TESTS: Tests = {
     call.say("in");
     await seen(page, "v-now");
     assert.match(await page.innerText("#v-now .headline"), /^Pebble/);
+    await close();
+  },
+  // The live map has a slide of its own, which "show map" opens, and a tap goes inside a box.
+  async map({ url }) {
+    const call = await holdCall(url);
+    const { page, close } = await open(url, "question", PHONE);
+    await page.waitForFunction(() => /End call/.test(document.body.innerText));
+    call.say("map");
+    await seen(page, "v-map");
+    await page.waitForSelector("#map .node .gauge", { state: "attached" });
+    assert.deepEqual(await cutOff(page), []);
+    const agent = page.locator('#map .node[id*="flowchart-agent-"]');
+    assert.equal(await agent.locator(".near").isVisible(), false);
+    await agent.click();
+    await level(page, "part");
+    await page.waitForTimeout(500);
+    assert.equal(await agent.locator(".near .title").isVisible(), true);
+    await page.screenshot({ path: shot("canvas-map-close") });
+    await agent.click();
+    await seen(page, "v-map");
     await close();
   },
   async clicks({ url }) {

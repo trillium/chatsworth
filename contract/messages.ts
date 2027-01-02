@@ -28,11 +28,15 @@ export type Show =
   | "in"
   | "flow"
   | "steps"
+  | "map"
   | "sounds"
   | "voice"
   | "mind"
   | "files"
   | "setup";
+
+/** Whose words the voice speaks: a brain's, or the page's own, which no model wrote. */
+export type Speaker = "brain" | "page";
 
 export type Fact = [name: string, value: string];
 
@@ -49,6 +53,8 @@ export type Packet = {
   text?: string;
   raw?: string;
   facts?: Fact[];
+  /** With "sound" and "played". */
+  by?: Speaker;
 };
 
 /** What a brain is doing until its words come. */
@@ -62,6 +68,16 @@ export type BrainId = "claude" | "base" | "local" | "tiny" | "mate" | "echo";
 /** What answers: a brain, or in Deterministic nothing but the listed commands. */
 export type Answerer = BrainId | "strict";
 export type Brains = Record<BrainId, { name: string; models: string[]; marks?: boolean }>;
+
+/** A model that a call is connected to, and how full its context was after its last answer. Both are in tokens. */
+export type Connected = {
+  brain: BrainId;
+  model: string;
+  /** The one that is asked now. Another can be connected beside it, like the base level's stand-in. */
+  front: boolean;
+  used?: number;
+  room?: number;
+};
 
 export type ChatMessage = { role: "system" | "user" | "assistant"; content: string };
 
@@ -117,6 +133,8 @@ export type ToPage =
   | { t: "chat"; kept: boolean }
   /** `other` is the brain behind "strict", which the switch goes back to. */
   | { t: "brain"; label: string; brain: Answerer; other?: BrainId; model?: string }
+  /** Every model this call is connected to, each time that or a context changes. */
+  | { t: "connected"; brains: Connected[] }
   | { t: "load"; now: LoadNow }
   | { t: "loads"; u: number; found: Partial<Record<Stage, Load>> }
   | { t: "parts"; u: number; parts: string[]; at: number; more: boolean }
@@ -144,7 +162,8 @@ export type ToPage =
       newer?: boolean;
     }
   | { t: "sound"; n: number; ms: number }
-  | { t: "heard" | "said"; text: string }
+  | { t: "heard"; text: string }
+  | { t: "said"; text: string; by?: Speaker }
   | { t: "tone"; kind?: ClickAct | Tone }
   | { t: "clicks"; state: ClickState; draft: string; writing: boolean }
   | { t: "noise"; name: string; near: boolean; power?: number; prob?: number; did?: ClickAct }

@@ -38,6 +38,7 @@ import {
 import { icon } from "./icons.ts";
 import { address, joinCalls } from "./joined.ts";
 import { forgetAll, keepView, recall, remember } from "./keep.ts";
+import { clearMap, mapHears, mapListens, mapPlays, mapRests, mapSees } from "./map.ts";
 import { showMisses } from "./misses.ts";
 import { sharedPicks } from "./picks.ts";
 import { connectSamples, samplesOver, samplesReady, showSamples, showSampling } from "./samples.ts";
@@ -289,11 +290,13 @@ function play(data: ArrayBuffer) {
   playing.add(source);
   light("tts", true);
   light("spk", true);
+  mapPlays(true);
   source.onended = () => {
     playing.delete(source);
     if (!playing.size) {
       light("tts", false);
       light("spk", false);
+      mapPlays(false);
     }
   };
 }
@@ -306,6 +309,7 @@ function hush() {
   nextTime = 0;
   light("tts", false);
   light("spk", false);
+  mapPlays(false);
 }
 
 // The brain side: one box per turn, each step in the order it happened.
@@ -341,6 +345,7 @@ function tab(name = "flow") {
 }
 const PICTURES: Record<string, string> = {
   flow: "flow",
+  map: "map",
   sounds: "bird",
   voice: "sound",
   mind: "brain",
@@ -425,6 +430,7 @@ void showNotes();
 function receive(m: ToPage & { ago?: number }) {
   const what = signalOf(m);
   if (what && m.ago === undefined) signal(what);
+  mapSees(m);
   if (m.t === "chat" && carrying && !m.kept) clearTalk(); // it had ended, so this one is new
   if (m.t === "noted") void showNotes();
   if (m.t === "miss") void showMisses();
@@ -548,6 +554,7 @@ function tell(m: ToServer) {
 }
 
 connectWords(tell);
+void listensForSounds.then(mapListens);
 connectSamples({ live: () => live, begin: () => audio || void start(), tell });
 wordsBox(live, byClick());
 $("listen").addEventListener("change", () => {
@@ -559,12 +566,14 @@ function clearTalk() {
   carrying = false;
   minds.clear();
   clearFlow();
+  clearMap();
   void callStarted();
   $("mind").replaceChildren(el("p", "Starting…", "small"));
 }
 function micLevel(level: number) {
   $<HTMLMeterElement>("level").value = level;
   light("mic", level > 0.02);
+  mapHears(level);
 }
 
 const openMic = (clean: boolean) =>
@@ -695,6 +704,7 @@ function stop(over: boolean) {
 // What a call leaves behind on the page, its own or one that it joined.
 function settle() {
   live = false;
+  mapRests();
   samplesOver();
   wordsBox(live, byClick());
   current = undefined;
