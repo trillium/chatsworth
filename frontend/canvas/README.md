@@ -1,6 +1,6 @@
 # canvas
 
-The page as twelve slides on one canvas, each as large as the screen. Nothing scrolls down: a long list goes on over more
+The page as thirteen slides on one canvas, each as large as the screen. Nothing scrolls down: a long list goes on over more
 pages of its slide. The controls are at the bottom, for your thumbs. Pick it with `"frontend": "canvas"` in the settings.
 
 It uses the scripts of [web](../web/README.md) as they are. They hold the call and fill in the elements they know by id,

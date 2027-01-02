@@ -113,7 +113,7 @@ export function zoomTo(node: Element) {
     w: part.width / scale + 2 * EDGE,
     h: part.height / scale + 2 * EDGE,
   };
-  see(lookAt(box, screen, 2.4), "part");
+  see(lookAt(box, screen, node.closest("#map") ? 4 : 2.4), "part"); // a box of the map holds small words
 }
 
 /** Puts everything in its place, for the size the screen has now. */

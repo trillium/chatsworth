@@ -31,7 +31,7 @@
 <div class="[&_.icon]:text-dim flex min-w-0 flex-wrap items-center gap-x-1.5 text-[13.5px] [&_.icon_svg]:size-[18px]" id="l-mem"><span class="wide:inline hidden">Memory</span><b class="ml-auto tabular-nums">–</b><u class="bg-line mt-1 h-1 basis-full overflow-hidden rounded-xs"><i class="bg-hi block h-full w-0 transition-[width] duration-400 motion-reduce:transition-none"></i></u></div>
 <p class="small col-span-full mt-1 mb-0" id="l-tools">The server's load shows here during a call.</p>
 </section>
-<nav class="tabs bg-paper sticky top-0 z-1 flex gap-1.5 pt-3 pb-2.5"><button type="button" data-tab="flow" class="aria-pressed:border-hi aria-pressed:bg-hi-soft flex min-w-0 flex-1 flex-col items-center gap-0.5 px-0.5 py-1.5 text-xs">Flow</button><button type="button" data-tab="sounds" class="aria-pressed:border-hi aria-pressed:bg-hi-soft flex min-w-0 flex-1 flex-col items-center gap-0.5 px-0.5 py-1.5 text-xs">Sounds</button><button type="button" data-tab="voice" class="aria-pressed:border-hi aria-pressed:bg-hi-soft flex min-w-0 flex-1 flex-col items-center gap-0.5 px-0.5 py-1.5 text-xs"><span class="wide:hidden">Voice</span><span class="wide:inline hidden">Side by side</span></button><button type="button" data-tab="mind" class="aria-pressed:border-hi aria-pressed:bg-hi-soft flex min-w-0 flex-1 flex-col items-center gap-0.5 px-0.5 py-1.5 text-xs wide:hidden">Brain</button><button type="button" data-tab="files" class="aria-pressed:border-hi aria-pressed:bg-hi-soft flex min-w-0 flex-1 flex-col items-center gap-0.5 px-0.5 py-1.5 text-xs">Files</button><button type="button" data-tab="setup" class="aria-pressed:border-hi aria-pressed:bg-hi-soft flex min-w-0 flex-1 flex-col items-center gap-0.5 px-0.5 py-1.5 text-xs">Setup</button></nav>
+<nav class="tabs bg-paper sticky top-0 z-1 flex gap-1.5 pt-3 pb-2.5"><button type="button" data-tab="flow" class="aria-pressed:border-hi aria-pressed:bg-hi-soft flex min-w-0 flex-1 flex-col items-center gap-0.5 px-0.5 py-1.5 text-xs">Flow</button><button type="button" data-tab="map" class="aria-pressed:border-hi aria-pressed:bg-hi-soft flex min-w-0 flex-1 flex-col items-center gap-0.5 px-0.5 py-1.5 text-xs">Map</button><button type="button" data-tab="sounds" class="aria-pressed:border-hi aria-pressed:bg-hi-soft flex min-w-0 flex-1 flex-col items-center gap-0.5 px-0.5 py-1.5 text-xs">Sounds</button><button type="button" data-tab="voice" class="aria-pressed:border-hi aria-pressed:bg-hi-soft flex min-w-0 flex-1 flex-col items-center gap-0.5 px-0.5 py-1.5 text-xs"><span class="wide:hidden">Voice</span><span class="wide:inline hidden">Side by side</span></button><button type="button" data-tab="mind" class="aria-pressed:border-hi aria-pressed:bg-hi-soft flex min-w-0 flex-1 flex-col items-center gap-0.5 px-0.5 py-1.5 text-xs wide:hidden">Brain</button><button type="button" data-tab="files" class="aria-pressed:border-hi aria-pressed:bg-hi-soft flex min-w-0 flex-1 flex-col items-center gap-0.5 px-0.5 py-1.5 text-xs">Files</button><button type="button" data-tab="setup" class="aria-pressed:border-hi aria-pressed:bg-hi-soft flex min-w-0 flex-1 flex-col items-center gap-0.5 px-0.5 py-1.5 text-xs">Setup</button></nav>
 <main>
 <section id="side-flow" class="group-data-[tab=flow]/page:block hidden">
 <div id="flow"><p class="small">Nothing yet. Press Start call, allow the microphone, and talk. Each thing you say becomes a row of icons, and tapping one shows what it carried.</p></div>
@@ -47,6 +47,11 @@
 <p class="small">What goes into and comes out of the brain. With Claude, that is one chat for the whole call. Claude usually keeps the words of its thinking hidden, so you may see only how much it thought.</p>
 <div id="mind"><p class="small">Nothing yet.</p></div></section>
 </div>
+<section id="side-map" class="group-data-[tab=map]/page:block hidden">
+<div class="bar mb-2"><button type="button" id="map-fit">Show it all</button><button type="button" id="map-in" aria-label="Closer" class="min-w-11 px-3">+</button><button type="button" id="map-out" aria-label="Further away" class="min-w-11 px-3">−</button><span class="small">Tap a box to go inside it.</span></div>
+<div id="map" class="border-line h-[min(80svh,1000px)] rounded-xl border" role="img" aria-label="The voice system at work, from the microphone to audio out"></div>
+<p id="map-none" class="small" role="status">The map is being drawn…</p>
+</section>
 <section id="side-files" class="group-data-[tab=files]/page:block hidden">
 <p id="f-say">Reading the folder on the server…</p>
 <div id="f-body" hidden>
@@ -139,5 +144,6 @@
 <dialog id="sheet"><div class="flex items-center justify-between gap-2.5"><h2 id="sheet-title" class="[&_.icon]:text-hi my-0 flex items-center gap-2.5"></h2><button type="button" id="sheet-close" class="flex min-w-11 items-center justify-center p-2" aria-label="Close"></button></div><div id="sheet-body"></div></dialog>
 <dialog id="file-sheet"><div class="flex items-center justify-between gap-2.5"><h2 id="file-title" class="my-0 flex items-center gap-2.5"></h2><button type="button" id="file-close" class="flex min-w-11 items-center justify-center p-2" aria-label="Close"></button></div><div id="file-body"></div></dialog>
 <script type="module" src="/app.ts"></script>
+<script type="module" src="/map-zoom.ts"></script>
 </body>
 </html>

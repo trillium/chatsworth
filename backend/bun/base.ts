@@ -71,6 +71,10 @@ export function makeBase(wanted: {
   /** The local model failed outright, so the other one answers from now on. */
   let handedOver = false;
   let made: Made[] = [];
+  /** Whether the stand-in was the last one asked. */
+  let standing = false;
+  let used: number | undefined;
+  let room: number | undefined;
 
   async function loaded(signal: AbortSignal) {
     const all = (await (await fetch(`${url}/api/ps`, { signal })).json()) as {
@@ -83,6 +87,7 @@ export function makeBase(wanted: {
     const signal = AbortSignal.any([stop.signal, AbortSignal.timeout(wanted.waitMs ?? WAIT_MS)]);
     // Asking a loaded model for another context size makes Ollama reload it, so it is asked for the size it has.
     const size = (await loaded(signal)).find((one) => one.name === model)?.context_length ?? 8192;
+    room = size;
     const body = {
       model,
       stream: false,
@@ -127,6 +132,7 @@ export function makeBase(wanted: {
       const answer = await ask(nudged && !made.length ? [...messages(), nudge()] : messages());
       const calls = answer.message?.tool_calls ?? [];
       const content = (answer.message?.content ?? "").trim();
+      used = (answer.prompt_eval_count ?? 0) + (answer.eval_count ?? 0);
       watch({
         title: calls.length ? `It asks for ${calls.length} function calls` : "It asks for none",
         text: `${content}\n\nRead ${answer.prompt_eval_count ?? 0} tokens, wrote ${answer.eval_count ?? 0}.`,
@@ -167,6 +173,7 @@ export function makeBase(wanted: {
       watch({ ...seen, called });
     });
     made = [];
+    standing = true;
     const words = await other.reply(text);
     return spoken(made) || (writtenOut(words) ? NOTHING : words);
   }
@@ -174,6 +181,7 @@ export function makeBase(wanted: {
   async function answer(text: string) {
     if (handedOver) return standIn(text);
     made = [];
+    standing = false;
     try {
       await local(text);
     } catch (error) {
@@ -200,6 +208,10 @@ export function makeBase(wanted: {
         : `Base: ${model} in Ollama, calling functions`;
     },
     context: history,
+    connected: () => [
+      { brain: "local", model, front: !standing, used, room },
+      ...(other?.connected().map((one) => ({ ...one, front: one.front && standing })) ?? []),
+    ],
     async reply(text) {
       const reply = await answer(text);
       history.push({ role: "user", content: text }, { role: "assistant", content: reply });

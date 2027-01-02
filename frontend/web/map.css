@@ -1,0 +1,154 @@
+/* The Map view: Mermaid's boxes and lines in the page's colors, and how they look at work. */
+@layer components {
+  #map {
+    overflow: clip;
+    touch-action: pan-y; /* seen whole, a finger still scrolls the page past it */
+    user-select: none;
+    -webkit-user-select: none;
+    &:not([data-fitted]) {
+      touch-action: none;
+    }
+    svg {
+      display: block;
+      width: 100%;
+      height: 100%;
+      max-width: none;
+    }
+    .node {
+      cursor: zoom-in;
+      .frame {
+        fill: var(--color-soft);
+        stroke: var(--color-line);
+        stroke-width: 2px;
+      }
+      &.live .frame {
+        fill: var(--color-hi-soft);
+        stroke: var(--color-hi);
+        stroke-width: 4px;
+      }
+      &.warn .frame {
+        fill: var(--color-warn-soft);
+        stroke: var(--color-warn);
+      }
+      &.off {
+        opacity: 0.45;
+      }
+    }
+    .cluster rect {
+      fill: none;
+      stroke: none;
+    }
+    /* the size and the font that Mermaid measured the boxes with, in map.ts */
+    text {
+      fill: var(--color-ink);
+      font:
+        600 24px system-ui,
+        sans-serif;
+    }
+    .label text {
+      text-anchor: middle;
+    }
+    tspan {
+      font-weight: inherit;
+    }
+    .now,
+    .gauge text {
+      fill: var(--color-dim);
+      font-size: 17px;
+      font-weight: 400;
+      text-anchor: middle;
+    }
+    .live .now {
+      fill: var(--color-ink);
+    }
+    .near {
+      text {
+        font-size: 7px;
+        font-weight: 400;
+      }
+      .title {
+        font-size: 13px;
+        font-weight: 700;
+      }
+      .full {
+        font-size: 9px;
+      }
+      .trail {
+        fill: var(--color-dim);
+        font-size: 7px;
+      }
+    }
+    .gauge {
+      .room {
+        fill: var(--color-line);
+      }
+      .used {
+        fill: var(--color-hi);
+        transition: width 0.4s;
+      }
+    }
+    .filled .gauge .used {
+      fill: var(--color-warn);
+    }
+    .flowchart-link {
+      fill: none;
+      stroke: var(--color-line);
+      stroke-width: 3px;
+      transition: stroke 0.3s;
+      &.on {
+        stroke: var(--color-dim);
+        stroke-dasharray: 8 6;
+      }
+      &.front {
+        stroke: var(--color-hi);
+        stroke-dasharray: none;
+        stroke-width: 5px;
+      }
+      &.busy {
+        stroke: var(--color-hi);
+      }
+    }
+    .edge-thickness-invisible {
+      display: none; /* these only keep boxes in order */
+    }
+    /* a line to a brain shows only while that brain is connected */
+    [id$="L_top_agent_0"],
+    [id$="L_sonnet_agent_0"],
+    [id$="L_agent_haiku_0"],
+    [id$="L_agent_local_0"] {
+      &:not(.on) {
+        stroke: none;
+      }
+    }
+    marker path {
+      fill: var(--color-dim);
+      stroke: var(--color-dim);
+    }
+    .dot {
+      fill: var(--color-hi);
+      &[hidden] {
+        display: none;
+      }
+    }
+  }
+  #map[data-close],
+  [data-level="part"] #map {
+    .far {
+      display: none;
+    }
+    .gauge text {
+      font-size: 9px;
+    }
+  }
+  #map:not([data-close]) .near {
+    display: none;
+  }
+  [data-level="part"] #map .near {
+    display: inline;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    #map * {
+      transition: none;
+    }
+  }
+}

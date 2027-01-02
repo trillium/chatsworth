@@ -13,6 +13,7 @@ import type {
   Packet,
   Phase,
   Program,
+  Speaker,
   Stage,
   Tokens,
   ToPage,
@@ -235,6 +236,7 @@ export function call(browser: WebSocket, speech: LocalSpeechServer, app?: App) {
 
   /** The brain's words are in one voice, and everything else in the other. */
   const inTalk = () => Boolean(mouth?.part && !last?.own);
+  const speaker = (): Speaker => (inTalk() ? "brain" : "page");
 
   function packet(turn: Turn, stage: Stage, p: Omit<Packet, "t" | "u" | "stage">) {
     if (!turn.u) return; // a tap, not something said
@@ -304,6 +306,7 @@ export function call(browser: WebSocket, speech: LocalSpeechServer, app?: App) {
       ms: mouth.made,
       from: at,
       to: Date.now(),
+      by: speaker(),
       facts: [
         ["Done by", "Supertonic, on the server"],
         ["Voice", inTalk() ? `${voices.talk}, conversational` : `${voices.rule}, deterministic`],
@@ -316,6 +319,7 @@ export function call(browser: WebSocket, speech: LocalSpeechServer, app?: App) {
     packet(turn, "played", {
       title: "Played on your device",
       ms: mouth.audio,
+      by: speaker(),
       facts: [["Lasts", s1(mouth.audio)]],
     });
     loads(turn);
@@ -431,6 +435,7 @@ export function call(browser: WebSocket, speech: LocalSpeechServer, app?: App) {
       title: "Played from memory",
       ms,
       text: part.said.join(" "),
+      by: last.own ? "page" : "brain",
       facts: [
         ["Part", `${i + 1} of ${last.parts.length}`],
         ["Lasts", s1(ms)],
@@ -514,6 +519,7 @@ export function call(browser: WebSocket, speech: LocalSpeechServer, app?: App) {
   function newEars(): Ears {
     const watch: Watch = (e) => {
       send({ t: "mind", n: turns, at: Date.now(), ...e });
+      connections();
       if (e.tokens && brain?.turn) brain.turn.tokens = e.tokens;
       if (e.called && brain?.turn) brain.turn.calls = [...(brain.turn.calls ?? []), e.called];
     };
@@ -553,6 +559,16 @@ export function call(browser: WebSocket, speech: LocalSpeechServer, app?: App) {
   function mode() {
     if (strict) send({ t: "brain", label: "Deterministic", brain: "strict", other: choice.brain });
     else if (brain) send({ t: "brain", label: brain.label, ...choice });
+    connections();
+  }
+  let told = "";
+  /** Tells the page which models are connected and how full each is, if that changed. */
+  function connections() {
+    const brains = brain?.connected() ?? [];
+    const now = JSON.stringify(brains);
+    if (now === told) return;
+    told = now;
+    send({ t: "connected", brains });
   }
 
   // The switch at the top: the same call and the same chat, with or without a model listening.
@@ -1201,7 +1217,7 @@ export function call(browser: WebSocket, speech: LocalSpeechServer, app?: App) {
       if (mouth) mouth.begun++;
       if (mouth?.part) {
         mouth.part.said.push(text.trim());
-        send({ t: "said", text: text.trim() });
+        send({ t: "said", text: text.trim(), by: speaker() });
       }
     },
     audio(pcm) {

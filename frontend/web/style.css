@@ -2,6 +2,7 @@
 @import "tailwindcss";
 @import "./flow.css";
 @import "./files.css";
+@import "./map.css";
 
 @theme {
   --font-sans: system-ui, sans-serif;
