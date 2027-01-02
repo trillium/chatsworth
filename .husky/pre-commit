@@ -55,7 +55,6 @@ if command -v gitleaks >/dev/null 2>&1; then
     echo ""
     echo "error: gitleaks detected secrets in staged changes."
     echo "  Remove the secrets before committing."
-    echo "  Bypass (rare): git commit --no-verify"
     exit 1
   fi
 else

@@ -28,7 +28,6 @@ if echo "$MSG" | grep -qE '^Merge (branch|remote-tracking branch|pull request)';
   echo "  Or provide a semantic message:"
   echo "    git merge <branch> -m \"chore(scope): merge description\""
   echo ""
-  echo "  Bypass (rare): git commit --no-verify"
   echo ""
   exit 1
 fi
@@ -67,3 +66,7 @@ if echo "$MSG" | grep -qE "^feat(\(|:)" &&
   echo ""
   exit 1
 fi
+
+# --- Commit rules: personal details, a fix's test, an agent's model ---
+# See scripts/commit-rules.ts and docs/decisions.md. The private settings list is read here only.
+bun scripts/commit-rules.ts --message "$COMMIT_MSG_FILE" --private chatsworth.config.json || exit 1

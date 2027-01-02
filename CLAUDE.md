@@ -19,6 +19,7 @@ Built on [canon](https://github.com/trillium/canon), without the parts for Next.
 - `backend/bun/speech` hears and speaks; `backend/bun/codemap` is the Files tab's view of all of this: see `docs/code-map.md`
 - `.capabilities` has one file for each ability, written before the code that adds it: see `.capabilities/README.md`
 - `e2e` holds whole calls and the page, `test` the rules for the whole repository
+- `docs/decisions.md` holds the server language, the piping, how a change goes in, and the commit rules, with why and what each gives up
 
 ## Conventions
 
