@@ -1,6 +1,7 @@
 // The page in a headless browser, whose microphone plays the test speech. Pictures go to e2e/shots.
-// bun e2e/page.ts [flow] [strict] [notes] [buttons] [sounds] [joined] [back] [refusal] [map] [samples]
+// bun e2e/page.ts [flow] [strict] [notes] [buttons] [sounds] [joined] [back] [refusal] [map] [samples] [live]
 import assert from "node:assert/strict";
+import { standInOllama } from "../backend/bun/test/stand-ins/ollama.ts";
 import { open, PHONE, run, shot, type Tests, WIDE } from "./browser.ts";
 import { holdCall, pick } from "./outside.ts";
 
@@ -310,6 +311,51 @@ const TESTS: Tests = {
     assert.match(await page.innerText("#sm-needs"), /Lip pop\s+0 heard, 0 of 42 s/);
     await close();
   },
+  // The live map during a call: the way of your words, the brain that is connected and how full it is, and the zoom.
+  async live({ url }) {
+    const { page, close } = await open(url, "question", PHONE);
+    await page.selectOption("#brain", "claude");
+    await page.selectOption("#model", "haiku");
+    await page.click("button[data-tab=map]");
+    await page.waitForSelector("#map .node .gauge", { state: "attached" });
+    const box = (id: string) => page.locator(`#map .node[id*="flowchart-${id}-"]`);
+    const at = async (id: string) => {
+      const found = await box(id).locator(".frame").boundingBox();
+      assert.ok(found, `no box for ${id}`);
+      return found;
+    };
+    const agent = await at("agent");
+    const rungs = await Promise.all(["top", "sonnet", "haiku", "local"].map(at));
+    for (const [i, rung] of rungs.entries()) {
+      assert.ok(rung.x > agent.x + agent.width, "the brains are right of the agent");
+      assert.ok(Math.abs(rung.width - rungs[0].width) < 1, "the brains are the same size");
+      if (i) assert.ok(rung.y > rungs[i - 1].y + rung.height, "the brains are a ladder");
+    }
+    const line = '#map path[id$="L_agent_haiku_0"]';
+    assert.equal(await page.locator(`${line}.on`).count(), 0);
+    await page.click("#go");
+    await page.waitForSelector("#map .dot:not([hidden])", { state: "attached" });
+    await page.waitForSelector(`${line}.front`, { state: "attached" });
+    await page.waitForFunction(() => /under 1% of 200k/.test(document.body.innerHTML));
+    await page.waitForFunction(() =>
+      /Plays/.test(document.querySelector("#map")?.textContent ?? ""),
+    );
+    assert.match((await box("matcher").textContent()) ?? "", /it passes through/);
+    assert.match((await box("agent").textContent()) ?? "", /cat/i);
+    await page.locator("#map").scrollIntoViewIfNeeded();
+    await page.screenshot({ path: shot("phone-live-map") });
+    await box("haiku").click();
+    await page.waitForSelector("#map[data-close]");
+    await page.waitForTimeout(400);
+    assert.ok((await at("haiku")).width > 0.8 * PHONE.width, "the box fills the width");
+    assert.equal(await box("haiku").locator(".trail").first().isVisible(), true);
+    await page.screenshot({ path: shot("phone-live-map-close") });
+    await page.click("#map-fit");
+    await page.waitForSelector("#map[data-fitted]:not([data-close])");
+    await page.click("#go");
+    await page.waitForSelector(`${line}:not(.on)`, { state: "attached" });
+    await close();
+  },
   async map({ url }) {
     const { page, close } = await open(url, "question", PHONE, "dark");
     const row = (file: string) =>
@@ -339,8 +385,10 @@ const TESTS: Tests = {
   },
 };
 
+const ollama = standInOllama();
 await run(TESTS, (name) => ({
   map: name === "map",
+  models: name === "live" ? { ollama: ollama.url } : undefined,
   detector: name === "sounds",
   hosted: name !== "refusal",
 }));

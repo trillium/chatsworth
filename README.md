@@ -41,7 +41,7 @@ A page lives in `frontend/<name>` and a server in `backend/<name>`, so there can
 server, `backend/bun`, and two pages:
 
 - `frontend/web`, with tabs that scroll and the controls at the top
-- `frontend/canvas`, made for a phone: twelve slides on one canvas, each as large as the screen, with the controls at the
+- `frontend/canvas`, made for a phone: thirteen slides on one canvas, each as large as the screen, with the controls at the
   bottom. Set `"frontend": "canvas"` in the settings to use it.
 
 What they say to each other is in [contract](contract/README.md). What the
@@ -68,6 +68,11 @@ app can do, one file an ability, is in [.capabilities](.capabilities/README.md).
   out", "zoom in" and "show steps".
 - **Notes:** in Deterministic, start with "suggestion", "expectation" or "unhappy". Each is one JSON line in
   `data/notes.jsonl`.
+
+The **Map** tab is a live picture of the voice system, drawn by Mermaid. Sound goes from the microphone to the sound model
+and the noise model, words go through the matcher to the agent or out to a command, and each brain shows how full its
+context is. Dots run along the lines as you talk. Tap a box to go inside it. "Show map" opens it, and
+`frontend/web/map-graph.ts` holds its text.
 
 Short tones say where you are: three rising notes when the call is on and three falling when it ends, one high note when
 your words are taken, two of the same note when there is more of the reply to hear, and four notes when
@@ -218,4 +223,4 @@ formatting and the spelling. [CLAUDE.md](CLAUDE.md) and [ENFORCEMENT.md](ENFORCE
 MIT. The speech code comes from Infinitary and pi-roam-voice, also MIT. The speech program and its models are downloaded,
 not included, and keep their own licences: Supertonic 3 is under BigScience Open RAIL-M, which restricts some uses, and
 Parakeet under CC BY 4.0. See [backend/bun/speech/NOTICE.md](backend/bun/speech/NOTICE.md). Icons are from
-[Lucide](https://lucide.dev), ISC License. The graph of a reply's steps is drawn by [Mermaid](https://mermaid.js.org), MIT.
+[Lucide](https://lucide.dev), ISC License. The map and the graph of a reply's steps are drawn by [Mermaid](https://mermaid.js.org), MIT.
