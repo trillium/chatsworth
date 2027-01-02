@@ -119,8 +119,11 @@ const OURS: Command[] = [
 ];
 /** Moves around the page. The page does it, wherever it is open on this call. */
 const SHOW: Record<Show, { say: string[]; does: string }> = {
-  next: { say: ["next slide", "slide forward"], does: "Goes to the next slide." },
-  previous: { say: ["previous slide", "slide back"], does: "Goes to the slide before." },
+  next: { say: ["next slide", "next slides", "slide forward"], does: "Goes to the next slide." },
+  previous: {
+    say: ["previous slide", "previous slides", "slide back"],
+    does: "Goes to the slide before.",
+  },
   out: { say: ["zoom out", "show everything"], does: "Shows every slide at once, on the canvas." },
   in: { say: ["zoom in"], does: "Goes back into the slide you were at, on the canvas." },
   flow: { say: ["show flow", "show the reply"], does: "Shows the reply." },
