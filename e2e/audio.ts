@@ -44,6 +44,7 @@ const PHRASES: Record<string, string> = {
   in: "Zoom in.",
   sounds: "Show sounds.",
   steps: "Show steps.",
+  map: "Show map.",
 };
 
 const silence = (seconds: number) => Buffer.alloc(RATE * 2 * seconds);

@@ -128,6 +128,7 @@ const SHOW: Record<Show, { say: string[]; does: string }> = {
     say: ["show steps", "show the steps"],
     does: "Shows the steps of the reply as a graph.",
   },
+  map: { say: ["show map", "show the map"], does: "Shows the live map of the voice system." },
   sounds: { say: ["show sounds"], does: "Shows Sounds." },
   voice: { say: ["show voice"], does: "Shows Voice." },
   mind: { say: ["show brain", "show the brain"], does: "Shows Brain." },

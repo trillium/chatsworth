@@ -44,6 +44,7 @@ function base(
   const other: Brain = {
     label: "the other one",
     context: [],
+    connected: () => [{ brain: "claude", model: "haiku", front: true, used: 50, room: 100 }],
     reply: async (text) => otherSays(text),
     close() {},
   };

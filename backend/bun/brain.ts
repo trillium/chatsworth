@@ -5,7 +5,14 @@ import { mkdirSync } from "node:fs";
 import { createInterface } from "node:readline";
 import { Readable } from "node:stream";
 import type { ReadableStream } from "node:stream/web";
-import type { BrainId, Brains, ChatMessage, Phase, Tokens } from "../../contract/messages.ts";
+import type {
+  BrainId,
+  Brains,
+  ChatMessage,
+  Connected,
+  Phase,
+  Tokens,
+} from "../../contract/messages.ts";
 import { BASE_INSTRUCTIONS, makeBase } from "./base.ts";
 import { config } from "./config.ts";
 import { DOOR, DOOR_FILE } from "./door.ts";
@@ -47,6 +54,8 @@ export type Brain = {
   context: ChatMessage[];
   /** Whether the brain remembers the chat itself, so only the newest words are sent. */
   keepsChat?: boolean;
+  /** The models behind it, and how full the context of each is. */
+  connected(): Connected[];
   reply(text: string, delta?: Delta): Promise<string>;
   close(): void;
 };
@@ -83,6 +92,7 @@ export function makeBrain(wanted: {
       label: "Your first mate",
       context: [],
       keepsChat: true,
+      connected: () => [],
       close() {},
       reply: () => Promise.reject(new Error("The first mate is asked by the call.")),
     };
@@ -90,6 +100,7 @@ export function makeBrain(wanted: {
     return {
       label: "Echo",
       context: [],
+      connected: () => [],
       close() {},
       async reply(text) {
         watch({ title: "Echo", text: "No model here. It only repeats your words." });
@@ -100,6 +111,7 @@ export function makeBrain(wanted: {
     return local(model, instructions, watch, state, {
       url: config.tiny.url,
       models: BRAINS.tiny.models,
+      as: "tiny",
       where: config.tiny.ssh ? "the second computer" : "the server",
       before: tunnel,
       many: true,
@@ -141,6 +153,7 @@ function standsIn(watch: Watch, state: State): Brain {
       return (hostedOn() ? hosted?.brain.label : home?.label.replace(/^Base: /, "")) ?? "Stand-in";
     },
     context: [],
+    connected: () => (hosted?.brain ?? home)?.connected() ?? [],
     reply: (text, delta) => now().reply(text, delta),
     close() {
       hosted?.brain.close();
@@ -164,6 +177,15 @@ const pick = (models: string[], wanted?: string) =>
 // it, and with each thing safe mode would have kept out turned off by name: tools, settings, other connectors,
 // skills and commands, and Claude Code's own memory of the folder.
 const NOTHING_ELSE = ["--tools", "", "--strict-mcp-config", "--setting-sources", ""];
+type Usage = {
+  input_tokens?: number;
+  cache_creation_input_tokens?: number;
+  cache_read_input_tokens?: number;
+  output_tokens?: number;
+  output_tokens_details?: { thinking_tokens?: number };
+};
+const readOf = (u: Usage) =>
+  (u.input_tokens ?? 0) + (u.cache_creation_input_tokens ?? 0) + (u.cache_read_input_tokens ?? 0);
 /** The parts read here of what Claude Code prints, one JSON object per line. */
 type ClaudeLine = {
   type?: string;
@@ -186,18 +208,16 @@ type ClaudeLine = {
   };
   event?: {
     type?: string;
+    message?: { usage?: Usage };
+    usage?: Usage;
     content_block?: { type?: string };
     delta?: { type?: string; text?: string; thinking?: string };
   };
   is_error?: boolean;
   result?: string;
-  usage?: {
-    input_tokens?: number;
-    cache_creation_input_tokens?: number;
-    cache_read_input_tokens?: number;
-    output_tokens?: number;
-    output_tokens_details?: { thinking_tokens?: number };
-  };
+  usage?: Usage;
+  /** For each model that was asked, by its full name. */
+  modelUsage?: Record<string, { contextWindow?: number }>;
 };
 
 function claude(
@@ -251,6 +271,12 @@ function claude(
     raw: `claude ${args.map((a) => (/^[\w./-]+$/.test(a) ? a : JSON.stringify(a))).join(" ")}`,
   });
   let known = false;
+  let fullName = "";
+  // A turn that calls functions asks the model several times, and its usage adds those up. The context holds only what
+  // the last one read and wrote.
+  let lastRead = 0;
+  let used: number | undefined;
+  let room: number | undefined;
   let waiting:
     | {
         text: string;
@@ -290,10 +316,14 @@ function claude(
     }
     const event = d.type === "stream_event" ? d.event : undefined;
     const starts = event?.type === "content_block_start" ? event.content_block?.type : undefined;
+    if (event?.type === "message_start") lastRead = readOf(event.message?.usage ?? {});
+    if (event?.type === "message_delta" && lastRead)
+      used = lastRead + (event.usage?.output_tokens ?? 0);
     if (event?.delta?.type === "text_delta") waiting?.delta(event.delta.text ?? "");
     if (event?.delta?.type === "thinking_delta") thought += event.delta.thinking ?? "";
     if (d.subtype === "init" && !known) {
       known = true;
+      fullName = d.model ?? "";
       watch({
         title: "Claude Code is ready",
         text: `${d.model}, Claude Code ${d.claude_code_version}. Tools: ${d.tools?.length || "none"}. Connectors: ${d.mcp_servers?.length || "none"}.`,
@@ -339,10 +369,9 @@ function claude(
     if (d.type === "result") {
       const u = d.usage ?? {};
       const hidden = u.output_tokens_details?.thinking_tokens;
-      const read =
-        (u.input_tokens ?? 0) +
-        (u.cache_creation_input_tokens ?? 0) +
-        (u.cache_read_input_tokens ?? 0);
+      const read = readOf(u);
+      if (!lastRead && read) used = read + (u.output_tokens ?? 0);
+      room = d.modelUsage?.[fullName]?.contextWindow ?? room;
       watch({
         title: d.is_error ? "Came back with an error" : "Whole reply is back",
         text: `${d.result ?? ""}\n\nRead ${read} tokens, ${u.cache_read_input_tokens ?? 0} of them from the cache, wrote ${u.output_tokens ?? 0}${hidden ? `, of which ${hidden} were thinking` : ""}.`,
@@ -368,6 +397,7 @@ function claude(
     keepsChat: true,
     label: `Claude (${m}), through Claude Code on the server`,
     context: history,
+    connected: () => [{ brain: "claude", model: m, front: true, used, room }],
     reply(text, delta = () => {}) {
       if (problem) return Promise.reject(new Error(problem));
       return new Promise((resolve, reject) => {
@@ -404,6 +434,8 @@ type OllamaLine = {
 type LocalOptions = {
   url?: string;
   models?: string[];
+  /** Which brain this is. */
+  as?: BrainId;
   where?: string;
   /** Runs before each request, to bring the server within reach. */
   before?: () => Promise<void>;
@@ -425,6 +457,7 @@ function local(
   {
     url = config.ollama.url,
     models = BRAINS.local.models,
+    as = "local",
     where = "the server",
     before,
     many,
@@ -436,6 +469,8 @@ function local(
   const tools = toolsOf(functions);
   let noTools = false; // the model said that it cannot call functions
   const history: ChatMessage[] = [];
+  let used: number | undefined;
+  let room: number | undefined;
   const stop = new AbortController();
   const loaded = async (): Promise<LoadedModel[]> => {
     const response = await fetch(`${url}/api/ps`, { signal: stop.signal });
@@ -447,6 +482,7 @@ function local(
     signal = stop.signal,
   ) => {
     const size = (await loaded()).find((x) => x.name === m)?.context_length ?? 8192;
+    room = options.num_ctx ?? size;
     return fetch(`${url}/api/chat`, {
       method: "POST",
       signal,
@@ -518,6 +554,7 @@ function local(
   return {
     label: `${m} in Ollama on ${where}`,
     context: history,
+    connected: () => [{ brain: as, model: m, front: true, used, room }],
     async reply(text, delta = () => {}) {
       const messages: unknown[] = [
         { role: "system", content: instructions },
@@ -571,7 +608,8 @@ function local(
               reply += piece;
               delta(piece);
             }
-            if (d.done)
+            if (d.done) {
+              used = (d.prompt_eval_count ?? 0) + (d.eval_count ?? 0);
               watch({
                 title: "Whole reply is back",
                 text: `${reply}\n\nRead ${d.prompt_eval_count ?? 0} tokens, wrote ${d.eval_count ?? 0}.`,
@@ -583,6 +621,7 @@ function local(
                   loadMs: (d.load_duration ?? 0) / 1e6,
                 },
               });
+            }
           }
           if (!calls.length) break;
           settled();

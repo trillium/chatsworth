@@ -69,7 +69,11 @@ createInterface({ input: process.stdin }).on("line", async (line) => {
     });
   }
   print({ type: "system", subtype: "status", status: "requesting" });
-  event({ type: "message_start" });
+  // As from Anthropic: each time it is asked tells what it read, and the result adds all of those up.
+  const asks = [30];
+  const reads = (input_tokens: number) =>
+    event({ type: "message_start", message: { usage: { input_tokens } } });
+  reads(30);
   const call = wanted(text);
   let reply = `Stand-in ${model} heard: ${text}`;
   const handed = instructions.split("the person said:").length - 1;
@@ -88,15 +92,23 @@ createInterface({ input: process.stdin }).on("line", async (line) => {
       message: { content: [{ type: "tool_result", tool_use_id: id, is_error: isError, content }] },
     });
     reply = content.map((piece) => piece.text).join("");
+    event({ type: "message_delta", usage: { output_tokens: 9 } });
+    asks.push(50);
+    reads(50);
   }
   event({ type: "content_block_start", content_block: { type: "text" } });
   event({ type: "content_block_delta", delta: { type: "text_delta", text: reply } });
+  event({ type: "message_delta", usage: { output_tokens: 9 } });
   print({
     type: "result",
     subtype: "success",
     is_error: false,
     result: reply,
-    usage: { input_tokens: 30, output_tokens: 9 },
+    usage: {
+      input_tokens: asks.reduce((sum, one) => sum + one, 0),
+      output_tokens: 9 * asks.length,
+    },
+    modelUsage: { [model]: { contextWindow: 200_000 }, helper: { contextWindow: 1000 } },
   });
 });
 process.stdin.on("end", () => {

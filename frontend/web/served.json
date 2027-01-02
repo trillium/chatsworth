@@ -5,6 +5,10 @@
   "../../contract/tones.ts",
   "dom.ts",
   "flow.ts",
+  "map.ts",
+  "map-graph.ts",
+  "map-state.ts",
+  "map-zoom.ts",
   "clicks.ts",
   "sounds.ts",
   "misses.ts",
@@ -19,5 +23,6 @@
   "app.webmanifest",
   "icon-180.png",
   "icon-192.png",
-  "icon-512.png"
+  "icon-512.png",
+  "../../node_modules/mermaid/dist/mermaid.min.js"
 ]

@@ -12,7 +12,7 @@ Use the page on a phone without scrolling: large slides that each fill the scree
 4. The call, the sections and who answers are at the bottom. Who answers opens a tray with the model and how you are heard.
 5. The part of the reply being read is the headline, and "go next" changes both.
 6. The steps of the reply fill a slide as a graph. They show under each reply only if you switch that on in Setup.
-7. In a call, "next slide", "previous slide", "zoom out", "zoom in", "show steps" and "show" with a section move you. On the page with tabs, those words
+7. In a call, "next slide", "previous slide", "zoom out", "zoom in", "show steps", "show map" and "show" with a section move you. On the page with tabs, those words
    open the next tab, the one before, or the one you name.
 
 ## Example
