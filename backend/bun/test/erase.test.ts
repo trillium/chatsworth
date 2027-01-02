@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { erase } from "../codemap/erase.ts";
 
-const root = new URL("../../../", import.meta.url).pathname;
+const root = decodeURIComponent(new URL("../../../", import.meta.url).pathname);
 const files = [...new Bun.Glob("{contract,frontend,backend}/**/*.ts").scanSync(root)].filter(
   (file) => !file.includes("/test/"),
 );
